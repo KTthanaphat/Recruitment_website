@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Bookmark, ChevronLeft, ChevronRight, Plus, X } from "lucide-react";
 import { TableFilterField, type TableColumn } from "@/components/ui/TableControls";
 import { Button } from "@/components/ui/Button";
@@ -13,10 +13,12 @@ export function RecordCreateButton({ label, onClick }: {
 }) {
     return <Button type="button" variant="primary" size="icon-sm" className="records-create-button" aria-label={label} title={label} onClick={onClick} icon={<Plus size={18} aria-hidden="true"/>}/>;
 }
-export function RecordPagination({ language, page, totalCount, countLoading = false, countError = false, loading = false, canPrevious, canNext, onPrevious, onNext, onRetryCount, pageSize = RECORD_PAGE_SIZE, onPageSizeChange }: {
+export function RecordPagination({ language, page, totalCount, countLoading = false, countError = false, loading = false, canPrevious, canNext, onPrevious, onNext, onRetryCount, pageSize = RECORD_PAGE_SIZE, onPageSizeChange, viewportRef, maxPageSize = 100 }: {
     language: Language;
     page: number;
     pageSize?: number;
+    viewportRef?: RefObject<HTMLElement>;
+    maxPageSize?: number;
     onPageSizeChange?: (size: number) => void;
     totalCount: number | null;
     countLoading?: boolean;
@@ -36,7 +38,8 @@ export function RecordPagination({ language, page, totalCount, countLoading = fa
     useEffect(() => {
       if (!onPageSizeChange || loading) return;
       const nav = navRef.current;
-      const panel = nav?.closest<HTMLElement>(".records-surface");
+      const viewport = viewportRef?.current;
+      const panel = viewport ?? nav?.closest<HTMLElement>(".records-surface");
       if (!nav || !panel) return;
       let timer: ReturnType<typeof setTimeout> | undefined;
       const measure = () => {
@@ -46,15 +49,23 @@ export function RecordPagination({ language, page, totalCount, countLoading = fa
             if (pageSizeRef.current !== RECORD_PAGE_SIZE) callbackRef.current?.(RECORD_PAGE_SIZE);
             return;
           }
-          const heading = panel.querySelector<HTMLElement>("thead, .records-audit-header");
-          if (!heading || !heading.getClientRects().length) return;
-          // A sticky header moves during page scrolling; the table's document
-          // position stays fixed and prevents scroll-triggered page-size changes.
-          const anchor = heading.closest("table") ?? heading.parentElement ?? heading;
-          const headerBottom = anchor.getBoundingClientRect().top + window.scrollY + heading.getBoundingClientRect().height;
-          const bottomPadding = parseFloat(getComputedStyle(panel).paddingBottom) || 0;
-          const available = window.innerHeight - headerBottom - nav.getBoundingClientRect().height - bottomPadding - 112;
-          const size = Math.max(1, Math.min(100, Math.floor(available / 48)));
+          const heading = panel.querySelector<HTMLElement>("thead, .records-audit-header, [data-home-record-header]");
+          const headerHeight = heading?.getBoundingClientRect().height ?? 0;
+          let available: number;
+          if (viewport) {
+            // Use the configured viewport height so short pages cannot shrink their own capacity.
+            const maxHeight = parseFloat(getComputedStyle(viewport).maxHeight);
+            const scrollbarHeight = viewport.offsetHeight - viewport.clientHeight;
+            available = (Number.isFinite(maxHeight) ? maxHeight - scrollbarHeight : viewport.clientHeight) - headerHeight;
+          } else {
+            if (!heading || !heading.getClientRects().length) return;
+            // Measure the document position without the sticky header offset.
+            const anchor = heading.closest("table") ?? heading.parentElement ?? heading;
+            const headerBottom = anchor.getBoundingClientRect().top + window.scrollY + headerHeight;
+            const bottomPadding = parseFloat(getComputedStyle(panel).paddingBottom) || 0;
+            available = window.innerHeight - headerBottom - nav.getBoundingClientRect().height - bottomPadding - 112;
+          }
+          const size = Math.max(1, Math.min(maxPageSize, Math.floor(available / 48)));
           if (size !== pageSizeRef.current) callbackRef.current?.(size);
         }, 120);
       };
@@ -64,7 +75,7 @@ export function RecordPagination({ language, page, totalCount, countLoading = fa
       window.addEventListener("resize", measure);
       measure();
       return () => { clearTimeout(timer); observer.disconnect(); window.removeEventListener("resize", measure); };
-    }, [Boolean(onPageSizeChange), loading]);
+    }, [Boolean(onPageSizeChange), loading, viewportRef, maxPageSize]);
     const empty = totalCount === 0;
     const pages = totalCount === null ? null : Math.ceil(totalCount / pageSize);
     const current = empty ? 0 : page;

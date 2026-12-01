@@ -864,3 +864,8 @@ button.ats-attendance-button:disabled { background: #E4E9F2; color: #7D8DA8; }
 @media(min-width:768px){.records-surface:has(> .records-filter-sidebar:not([hidden])) .table-scroll{width:auto}}
 
 .records-filter-sidebar:not([hidden]){display:flex;flex-direction:column;gap:0;overflow:hidden}.records-filter-sidebar-heading{flex:none}.records-filter-sidebar-content{display:grid;align-content:start;gap:12px;min-height:0;overflow-y:auto;padding:12px 0}.records-filter-sidebar-footer{display:flex;flex:none;justify-content:flex-end;gap:8px;padding-top:12px;border-top:1px solid #d7e4f3}.records-filter-sidebar-footer button{min-height:40px}@media(max-width:767px){.records-filter-sidebar-footer button{min-height:44px}}
+
+.home-records-panel {
+  min-width: 0;
+  margin-block-end: calc(var(--candidate-lookup-clearance, 0px) + 1rem);
+}

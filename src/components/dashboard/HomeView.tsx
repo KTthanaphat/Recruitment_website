@@ -35,7 +35,8 @@ import { sourcingLinkReadinessLabel, sourcingLinkReadinessReason, severityLabel,
 import { ageDays, isCandidateAging, requisitionSourcingLinkReadiness, type DataQualityIssue } from "@/lib/operations";
 import { getRequisitionSlaState } from "@/lib/sla";
 import { useRecruitmentList } from "@/lib/recruitment-list";
-import { CursorPagination } from "@/components/ui/CursorPagination";
+import { RECORD_PAGE_SIZE, RecordPagination } from "@/components/ui/RecordsControls";
+import { localizeWorkspaceIssue } from "@/lib/workspace-quality-copy";
 import { loadHomeQualityPage, loadHomeCoreSummary, loadHomeWorkQueue, isHomeWorkQueueAccessDenied, type HomeBannerSummary, type HomeQualityPage, type HomeCoreSummary, type HomeWorkQueue } from "@/lib/dashboard-summary-client";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { ChangeLog, EnrichedCandidate, EnrichedOffer, EnrichedRequisition, EnrichedSourcingGroup, Language, Profile, RecruitmentLog } from "@/types/recruitment";
@@ -388,6 +389,7 @@ function HomeRecordTabs({
   const [qualityCursorKey, setQualityCursorKey] = useState("");
   const qualityPage = qualityLoadedKey === qualityScopeKey ? storedQualityPage : null;
   const [qualityCursorStack, setQualityCursorStack] = useState<Array<HomeQualityPage["nextCursor"]>>([null]);
+  const [qualityPageSize, setQualityPageSize] = useState<number>(RECORD_PAGE_SIZE);
   const [qualityLoading, setQualityLoading] = useState(false);
   const [qualityError, setQualityError] = useState(false);
   const [qualityRetry, setQualityRetry] = useState(0);
@@ -400,10 +402,10 @@ function HomeRecordTabs({
   const today = formatLocalDateInput();
   const requestedWeek = searchParams.get("sourcingWeek");
   const groupWeekStart = (() => { const date = new Date(`${requestedWeek??today}T12:00:00+07:00`); date.setDate(date.getDate() - ((date.getDay() + 1) % 7)); return formatLocalDateInput(date); })();
-  const reqPage = useRecruitmentList<EnrichedRequisition>({client:listClient,accessScope,entity:"requisitions",filters:{homeTab:"open_headcount",...(summaryScope??{})},sort:headcountSort==="oldest"?"home_oldest":headcountSort==="demand"?"home_demand":"home_position",direction:headcountSort==="position"?"asc":"desc",enabled:selectedTab.key==="open_headcount"});
-  const pipelinePage = useRecruitmentList<EnrichedCandidate & {home_last_touch_date?:string|null;home_pending_remark?:string|null}>({client:listClient,accessScope,entity:"candidate_applications",filters:{homeTab:"active_pipeline",asOf:today,...(summaryScope??{})},sort:({oldest_touch:"home_oldest_touch",newest_touch:"home_newest_touch",name:"name",progression:"home_progression"} as const)[candidateSort],direction:candidateSort==="oldest_touch"?"asc":candidateSort==="name"?"asc":"desc",enabled:selectedTab.key==="candidate_pipeline"});
-  const groupPage = useRecruitmentList<EnrichedSourcingGroup>({client:listClient,accessScope,entity:"position_groups",filters:{scope:"ongoing",reportOnly:true,weekStart:groupWeekStart,...(summaryScope??{})},sort:"name",direction:"asc",enabled:selectedTab.key==="sourcing_updates"});
-  const startPage = useRecruitmentList<EnrichedOffer>({client:listClient,accessScope,entity:"offers",filters:{homeTab:"start_confirmation",today,...(summaryScope??{})},sort:"home_first_working",direction:"asc",enabled:selectedTab.key==="start_confirmation"});
+  const reqPage = useRecruitmentList<EnrichedRequisition>({client:listClient,accessScope,entity:"requisitions",filters:{homeTab:"open_headcount",...(summaryScope??{})},sort:headcountSort==="oldest"?"home_oldest":headcountSort==="demand"?"home_demand":"home_position",direction:headcountSort==="position"?"asc":"desc",initialPageSize:RECORD_PAGE_SIZE,enabled:selectedTab.key==="open_headcount"});
+  const pipelinePage = useRecruitmentList<EnrichedCandidate & {home_last_touch_date?:string|null;home_pending_remark?:string|null}>({client:listClient,accessScope,entity:"candidate_applications",filters:{homeTab:"active_pipeline",asOf:today,...(summaryScope??{})},sort:({oldest_touch:"home_oldest_touch",newest_touch:"home_newest_touch",name:"name",progression:"home_progression"} as const)[candidateSort],direction:candidateSort==="oldest_touch"?"asc":candidateSort==="name"?"asc":"desc",initialPageSize:RECORD_PAGE_SIZE,enabled:selectedTab.key==="candidate_pipeline"});
+  const groupPage = useRecruitmentList<EnrichedSourcingGroup>({client:listClient,accessScope,entity:"position_groups",filters:{scope:"ongoing",reportOnly:true,weekStart:groupWeekStart,...(summaryScope??{})},sort:"name",direction:"asc",initialPageSize:RECORD_PAGE_SIZE,enabled:selectedTab.key==="sourcing_updates"});
+  const startPage = useRecruitmentList<EnrichedOffer>({client:listClient,accessScope,entity:"offers",filters:{homeTab:"start_confirmation",today,...(summaryScope??{})},sort:"home_first_working",direction:"asc",initialPageSize:RECORD_PAGE_SIZE,enabled:selectedTab.key==="start_confirmation"});
   const selectedRecords = selectedTab.key === "candidate_pipeline" ? pipelinePage : selectedTab.key === "sourcing_updates" ? groupPage : selectedTab.key === "start_confirmation" ? startPage : reqPage;
   const selectedRecordsSettled = selectedTab.key === "data_quality" ? qualityLoadedKey === qualityScopeKey || qualityError : selectedRecords.settled;
   useEffect(() => { if (selectedRecordsSettled || !listClient) onRecordsSettled?.(); }, [selectedRecordsSettled, listClient, onRecordsSettled]);
@@ -413,12 +415,12 @@ function HomeRecordTabs({
     if (selectedTab.key !== "data_quality" || !listClient || !summaryScope || !accessScope) return;
     let cancelled = false;
     setQualityLoading(true); setQualityError(false);
-    loadHomeQualityPage(listClient, { scope: JSON.parse(summaryScopeKey), today, cursor: qualityCursor, limit: 25, profileKey: accessScope, refreshKey: refreshKey + qualityRetry })
+    loadHomeQualityPage(listClient, { scope: JSON.parse(summaryScopeKey), today, cursor: qualityCursor, limit: qualityPageSize, profileKey: accessScope, refreshKey: refreshKey + qualityRetry })
       .then(page => { if (!cancelled) { setQualityPage(page); setQualityLoadedKey(qualityScopeKey); setQualityError(false); onQualityCount?.(page.totalCount); } })
       .catch(() => { if (!cancelled) { setQualityPage(null); setQualityError(true); } })
       .finally(() => { if (!cancelled) setQualityLoading(false); });
     return () => { cancelled = true; };
-  }, [accessScope, listClient, qualityCursor, qualityRetry, selectedTab.key, summaryScopeKey, today, refreshKey, onQualityCount]);
+  }, [accessScope, listClient, qualityCursor, qualityPageSize, qualityRetry, selectedTab.key, summaryScopeKey, today, refreshKey, onQualityCount]);
   const remoteCandidateRows = pipelinePage.items.map((candidate) => ({candidate,lastTouch:candidate.home_last_touch_date??null,pendingRemark:candidate.home_pending_remark??null}));
   const candidateRows = listClient ? remoteCandidateRows : ongoingCandidates.map((candidate) => {
     const logs = recruitmentLogs.filter((log) => belongsToApplication(log, candidate) && !log.superseded_at && !log.superseded_by_stage_instance_id);
@@ -431,6 +433,19 @@ function HomeRecordTabs({
   const visibleNeedsAction = listClient ? reqPage.items : needsAction;
   const visibleGroups = listClient ? groupPage.items : sourcingGroups;
   const visibleStartConfirmations = listClient ? startPage.items : startConfirmations;
+
+  function paginateRecords(records: typeof selectedRecords) {
+    return <>
+      {records.refreshing ? <RefreshIndicator language={language} /> : null}
+      {listClient && !records.error ? <RecordPagination language={language} viewportRef={recordListRef}
+        page={records.page} pageSize={records.pageSize} totalCount={records.totalCount}
+        countLoading={records.countLoading} countError={records.countError} loading={records.loading}
+        canPrevious={records.canPrevious} canNext={records.canNext}
+        onPrevious={records.goPrevious} onNext={records.goNext}
+        onRetryCount={records.retryCount} onPageSizeChange={records.setPageSize} /> : null}
+    </>;
+  }
+
 
   function selectTab(key: HomeTabKey) {
     if (key !== activeTab && recordListRef.current) { recordListRef.current.scrollTop = 0; recordListRef.current.scrollLeft = 0; }
@@ -457,7 +472,7 @@ function HomeRecordTabs({
   if (!selectedTab) return null;
 
   return (
-    <Panel variant="workspace">
+    <Panel variant="workspace" className="home-records-panel">
       <SectionTitle title={translate(language, "homeRecords")} />
       <div
         aria-label={translate(language, "homeRecordTabs")}
@@ -512,7 +527,7 @@ function HomeRecordTabs({
             </div>
             <HomeRecordHeader columns={[translate(language, "openRequisition"), translate(language, "remainingVacancyShort"), translate(language, "sourcingLinkReadiness"), translate(language, "ageSla"), translate(language, "owner")]} gridClass={headcountColumns} />
             <div ref={recordListRef} className="grid grid-cols-1 divide-y divide-[#E4E9F2] md:max-h-[min(62dvh,44rem)] md:overflow-y-auto md:overscroll-y-contain" data-home-record-list="true">{reqPage.initialLoading&&!reqPage.items.length?<LoadingSkeleton variant="table" label={<>{translate(language,"loading")}</>} className="p-4 text-sm text-slate" />:reqPage.error?<div role="alert" className="p-4 text-sm text-danger">{translate(language,"loadFailed")} <RetryIconButton  onClick={reqPage.retry} loading={reqPage.loading}>{translate(language,"retry")}</RetryIconButton></div>:visibleNeedsAction.length===0?<TabEmptyState message={translate(language,"noOpenHeadcount")} />:(listClient?visibleNeedsAction:[...visibleNeedsAction].sort((a,b)=>compareHeadcount(a,b,headcountSort))).map((row) => <NeedActionCard key={row.doc_id} candidates={candidates} language={language} onOpenRequisition={onOpenRequisition} row={row} />)}</div>
-            {reqPage.refreshing ? <RefreshIndicator language={language} /> : null}{listClient&&!reqPage.error?<CursorPagination language={language} page={reqPage.page} pageSize={reqPage.pageSize} loading={reqPage.loading} canPrevious={reqPage.canPrevious} canNext={reqPage.canNext} onPrevious={reqPage.goPrevious} onNext={reqPage.goNext} onPageSizeChange={reqPage.setPageSize}/>:null}
+            {paginateRecords(reqPage)}
           </>
         ) : null}
         {selectedTab.key === "candidate_pipeline" ? (
@@ -534,12 +549,23 @@ function HomeRecordTabs({
                 <div className="grid grid-cols-1 divide-y divide-[#E4E9F2]" data-home-record-list="true">{pipelinePage.initialLoading&&!candidateRows.length?<LoadingSkeleton variant="table" columns={6} gridClassName={pipelineColumns} label={<>{translate(language,"loading")}</>} className="p-4 text-sm text-slate" />:pipelinePage.error?<div role="alert" className="p-4 text-sm text-danger">{translate(language,"loadFailed")} <RetryIconButton  onClick={pipelinePage.retry} loading={pipelinePage.loading}>{translate(language,"retry")}</RetryIconButton></div>:candidateRows.length===0?<TabEmptyState message={translate(language,"noActiveCandidates")} />:(listClient?candidateRows:candidateRows.sort((a,b)=>compareCandidateRows(a,b,candidateSort))).map(({ candidate, lastTouch, pendingRemark }) => <CandidateActionCard key={candidate.application_id ?? candidate.candidate_id} candidate={candidate} language={language} lastTouch={lastTouch} pendingRemark={pendingRemark} onOpenCandidate={onOpenCandidate} />)}</div>
               </div>
             </div>
-            {pipelinePage.refreshing ? <RefreshIndicator language={language} /> : null}{listClient&&!pipelinePage.error?<CursorPagination language={language} page={pipelinePage.page} pageSize={pipelinePage.pageSize} loading={pipelinePage.loading} canPrevious={pipelinePage.canPrevious} canNext={pipelinePage.canNext} onPrevious={pipelinePage.goPrevious} onNext={pipelinePage.goNext} onPageSizeChange={pipelinePage.setPageSize}/>:null}
+            {paginateRecords(pipelinePage)}
           </>
         ) : null}
-        {selectedTab.key === "sourcing_updates" ? <><div ref={recordListRef} className="min-w-0 md:max-h-[min(62dvh,44rem)] md:overflow-auto" data-home-record-list="true"><div className="md:min-w-[68rem]"><HomeRecordHeader columns={[translate(language, "group"), translate(language, "linkedRequisitions"), translate(language, "openVacanciesHeader"), translate(language, "siteOwner"), translate(language, "weekStatus"), translate(language, "lastSaved")]} gridClass={sourcingColumns} sticky /><div className="divide-y divide-[#E4E9F2]">{groupPage.initialLoading&&!visibleGroups.length?<LoadingSkeleton variant="table" columns={6} gridClassName={sourcingColumns} label={<>{translate(language,"loading")}</>} className="p-4 text-sm text-slate" />:groupPage.error?<div role="alert" className="p-4 text-sm text-danger">{translate(language,"loadFailed")} <RetryIconButton  onClick={groupPage.retry} loading={groupPage.loading}>{translate(language,"retry")}</RetryIconButton></div>:visibleGroups.length===0?<TabEmptyState message={translate(language,"noOpenSourcingAttention")} />:visibleGroups.map((group) => <SourcingUpdateCard key={group.group_id} group={group} language={language} href={groupWorkspaceHref(sourcingHref, group.group_id)} />)}</div></div></div><div data-home-record-pagination className="mt-3 min-w-0 border-t border-[#E4E9F2] pt-3">{groupPage.refreshing ? <RefreshIndicator language={language} /> : null}{listClient&&!groupPage.error?<><span aria-live="polite">{groupPage.totalCount === null && groupPage.countLoading ? <NumberSkeleton/> : groupPage.countLabel}</span>{groupPage.countError?<RetryIconButton type="button"  onClick={groupPage.retryCount} loading={groupPage.countLoading}>{translate(language,"retry")}</RetryIconButton>:null}<CursorPagination language={language} page={groupPage.page} pageSize={groupPage.pageSize} loading={groupPage.loading} canPrevious={groupPage.canPrevious} canNext={groupPage.canNext} onPrevious={groupPage.goPrevious} onNext={groupPage.goNext} onPageSizeChange={groupPage.setPageSize}/></>:null}</div></> : null}
-        {selectedTab.key === "data_quality" ? <><div ref={recordListRef} className="min-w-0 md:max-h-[min(62dvh,44rem)] md:overflow-auto" data-home-record-list="true"><div className="md:min-w-[70rem]"><HomeRecordHeader columns={[translate(language, "record"), translate(language, "issue"), translate(language, "severity"), translate(language, "explanation"), translate(language, "context"), translate(language, "action")]} gridClass={qualityColumns} sticky />{qualityLoading && !qualityPage ? <LoadingSkeleton variant="table" columns={6} gridClassName={qualityColumns} label={<>{translate(language, "loading")}</>} className="py-4 text-sm text-slate" /> : null}{qualityError ? <div role="alert" className="py-4 text-sm text-danger">{translate(language, "loadFailed")} <RetryIconButton type="button"  onClick={() => setQualityRetry(value => value + 1)}>{translate(language, "retry")}</RetryIconButton></div> : null}<div className="divide-y divide-[#E4E9F2]">{qualityPage?.items.map(issue => <HomeQualityRow key={issue.cursorId} candidates={candidates} issue={issue} language={language} offers={offers} onOpenCandidate={onOpenCandidate} onOpenRequisition={onOpenRequisition} requisitions={requisitions} sourcingHref={sourcingHref} />)}{qualityPage && qualityPage.totalCount===0 && !qualityLoading ? <TabEmptyState message={translate(language, "noDataQualityIssues")} /> : null}</div></div></div><div data-home-record-pagination className="mt-3 min-w-0 border-t border-[#E4E9F2] pt-3">{qualityPage && qualityPage.totalCount>0 ? <div className="flex items-center justify-between gap-3 py-3 text-sm"><span>Page {qualityCursorStack.length} · {qualityPage.totalCount} issues</span><div className="flex gap-2"><Button type="button" variant="secondary" disabled={qualityCursorStack.length<=1||qualityLoading} onClick={()=>{setQualityPage(null);setQualityCursorStack(stack=>stack.slice(0,-1));}}>{translate(language,"previous")}</Button><Button type="button" variant="secondary" disabled={!qualityPage.hasMore||qualityLoading||!qualityPage.nextCursor} onClick={()=>{if(qualityPage.nextCursor){setQualityPage(null);setQualityCursorStack(stack=>[...stack,qualityPage.nextCursor]);}}}>{translate(language,"next")}</Button></div></div>:null}</div></> : null}
-        {selectedTab.key === "start_confirmation" ? <><div ref={recordListRef} className="min-w-0 md:max-h-[min(62dvh,44rem)] md:overflow-auto" data-home-record-list="true"><div className="md:min-w-[68rem]"><HomeRecordHeader columns={[translate(language, "candidate"), translate(language, "requisition"), translate(language, "siteOwner"), translate(language, "firstWorkingDate"), translate(language, "confirmationState"), translate(language, "confirmationAction")]} gridClass={confirmationColumns} sticky /><div className="divide-y divide-[#E4E9F2]">{startPage.initialLoading&&!visibleStartConfirmations.length?<LoadingSkeleton variant="table" columns={[{},{},{},{kind:"date"},{},{kind:"action",actionCount:2}]} gridClassName={confirmationColumns} label={<>{translate(language,"loading")}</>} className="p-4 text-sm text-slate" />:startPage.error?<div role="alert" className="p-4 text-sm text-danger">{translate(language,"loadFailed")} <RetryIconButton  onClick={startPage.retry} loading={startPage.loading}>{translate(language,"retry")}</RetryIconButton></div>:visibleStartConfirmations.length===0?<TabEmptyState message={translate(language,"noNewHireConfirmations")} />:visibleStartConfirmations.map((offer) => <StartConfirmationCard key={offer.offer_id} language={language} offer={offer} onConfirm={(outcome) => onConfirmStart(offer, outcome)} onOpenCandidate={onOpenCandidate} requisition={requisitions.find((row) => row.doc_id === offer.doc_id)} />)}</div></div></div><div data-home-record-pagination className="mt-3 min-w-0 border-t border-[#E4E9F2] pt-3">{startPage.refreshing ? <RefreshIndicator language={language} /> : null}{listClient&&!startPage.error?<><span aria-live="polite">{startPage.totalCount === null && startPage.countLoading ? <NumberSkeleton/> : startPage.countLabel}</span>{startPage.countError?<RetryIconButton type="button"  onClick={startPage.retryCount} loading={startPage.countLoading}>{translate(language,"retry")}</RetryIconButton>:null}<CursorPagination language={language} page={startPage.page} pageSize={startPage.pageSize} loading={startPage.loading} canPrevious={startPage.canPrevious} canNext={startPage.canNext} onPrevious={startPage.goPrevious} onNext={startPage.goNext} onPageSizeChange={startPage.setPageSize}/></>:null}</div></> : null}
+        {selectedTab.key === "sourcing_updates" ? <><div ref={recordListRef} className="min-w-0 md:max-h-[min(62dvh,44rem)] md:overflow-auto" data-home-record-list="true"><div className="md:min-w-[68rem]"><HomeRecordHeader columns={[translate(language, "group"), translate(language, "linkedRequisitions"), translate(language, "openVacanciesHeader"), translate(language, "siteOwner"), translate(language, "weekStatus"), translate(language, "lastSaved")]} gridClass={sourcingColumns} sticky /><div className="divide-y divide-[#E4E9F2]">{groupPage.initialLoading&&!visibleGroups.length?<LoadingSkeleton variant="table" columns={6} gridClassName={sourcingColumns} label={<>{translate(language,"loading")}</>} className="p-4 text-sm text-slate" />:groupPage.error?<div role="alert" className="p-4 text-sm text-danger">{translate(language,"loadFailed")} <RetryIconButton  onClick={groupPage.retry} loading={groupPage.loading}>{translate(language,"retry")}</RetryIconButton></div>:visibleGroups.length===0?<TabEmptyState message={translate(language,"noOpenSourcingAttention")} />:visibleGroups.map((group) => <SourcingUpdateCard key={group.group_id} group={group} language={language} href={groupWorkspaceHref(sourcingHref, group.group_id)} />)}</div></div></div><div data-home-record-pagination>{paginateRecords(groupPage)}</div></> : null}
+        {selectedTab.key === "data_quality" ? <><div ref={recordListRef} className="min-w-0 md:max-h-[min(62dvh,44rem)] md:overflow-auto" data-home-record-list="true"><div className="md:min-w-[70rem]"><HomeRecordHeader columns={[translate(language, "record"), translate(language, "issue"), translate(language, "severity"), translate(language, "explanation"), translate(language, "context"), translate(language, "action")]} gridClass={qualityColumns} sticky />{qualityLoading && !qualityPage ? <LoadingSkeleton variant="table" columns={6} gridClassName={qualityColumns} label={<>{translate(language, "loading")}</>} className="py-4 text-sm text-slate" /> : null}{qualityError ? <div role="alert" className="py-4 text-sm text-danger">{translate(language, "loadFailed")} <RetryIconButton type="button"  onClick={() => setQualityRetry(value => value + 1)}>{translate(language, "retry")}</RetryIconButton></div> : null}<div className="divide-y divide-[#E4E9F2]">{qualityPage?.items.map(issue => <HomeQualityRow key={issue.cursorId} candidates={candidates} issue={issue} language={language} offers={offers} onOpenCandidate={onOpenCandidate} onOpenRequisition={onOpenRequisition} requisitions={requisitions} sourcingHref={sourcingHref} />)}{qualityPage && qualityPage.totalCount===0 && !qualityLoading ? <TabEmptyState message={translate(language, "noDataQualityIssues")} /> : null}</div></div></div><div data-home-record-pagination>
+  {listClient && !qualityError ? <RecordPagination language={language} viewportRef={recordListRef} maxPageSize={50}
+    page={qualityCursorStack.length} pageSize={qualityPageSize} totalCount={qualityPage?.totalCount ?? null}
+    loading={qualityLoading} canPrevious={qualityCursorStack.length > 1} canNext={Boolean(qualityPage?.hasMore)}
+    onPrevious={() => { setQualityLoading(true); setQualityCursorStack(stack => stack.slice(0, -1)); }}
+    onNext={() => {
+      if (!qualityPage?.nextCursor) return;
+      setQualityLoading(true);
+      setQualityCursorStack(stack => [...stack, qualityPage.nextCursor]);
+    }}
+    onPageSizeChange={size => { setQualityCursorStack([null]); setQualityPageSize(size); }} /> : null}
+</div></> : null}
+        {selectedTab.key === "start_confirmation" ? <><div ref={recordListRef} className="min-w-0 md:max-h-[min(62dvh,44rem)] md:overflow-auto" data-home-record-list="true"><div className="md:min-w-[68rem]"><HomeRecordHeader columns={[translate(language, "candidate"), translate(language, "requisition"), translate(language, "siteOwner"), translate(language, "firstWorkingDate"), translate(language, "confirmationState"), translate(language, "confirmationAction")]} gridClass={confirmationColumns} sticky /><div className="divide-y divide-[#E4E9F2]">{startPage.initialLoading&&!visibleStartConfirmations.length?<LoadingSkeleton variant="table" columns={[{},{},{},{kind:"date"},{},{kind:"action",actionCount:2}]} gridClassName={confirmationColumns} label={<>{translate(language,"loading")}</>} className="p-4 text-sm text-slate" />:startPage.error?<div role="alert" className="p-4 text-sm text-danger">{translate(language,"loadFailed")} <RetryIconButton  onClick={startPage.retry} loading={startPage.loading}>{translate(language,"retry")}</RetryIconButton></div>:visibleStartConfirmations.length===0?<TabEmptyState message={translate(language,"noNewHireConfirmations")} />:visibleStartConfirmations.map((offer) => <StartConfirmationCard key={offer.offer_id} language={language} offer={offer} onConfirm={(outcome) => onConfirmStart(offer, outcome)} onOpenCandidate={onOpenCandidate} requisition={requisitions.find((row) => row.doc_id === offer.doc_id)} />)}</div></div></div><div data-home-record-pagination>{paginateRecords(startPage)}</div></> : null}
       </div>
     </Panel>
   );
@@ -653,7 +679,7 @@ function SourcingUpdateCard({ group, language, href }: { group: EnrichedSourcing
 
 function HomeQualityRow({ candidates, issue, language, offers, onOpenCandidate, onOpenRequisition, requisitions, sourcingHref }: {
   candidates: EnrichedCandidate[];
-  issue: Pick<DataQualityIssue, "id" | "severity" | "entity" | "entityId" | "title" | "detail" | "actionLabel" | "href">;
+  issue: DataQualityIssue;
   language: Language;
   offers: EnrichedOffer[];
   onOpenCandidate: (candidateId: string, applicationId?: string) => void;
@@ -672,14 +698,15 @@ function HomeQualityRow({ candidates, issue, language, offers, onOpenCandidate, 
     : issue.entity === "requisition"
       ? <button type="button" className={recordClass} title={recordName} onClick={() => onOpenRequisition(issue.entityId)}><span className="block truncate">{recordName}</span></button>
       : <Link className={recordClass} title={recordName} href={issue.entity === "sourcing" ? groupWorkspaceHref(sourcingHref, issue.entityId) : `/offers?offerSearch=${encodeURIComponent(offer?.candidate_id ?? issue.entityId)}`}><span className="block truncate">{recordName}</span></Link>;
+  const copy = language === "th" ? localizeWorkspaceIssue(issue, language) : issue;
   const severityTone = issue.severity === "blocking" ? "danger" : issue.severity === "warning" ? "warning" : "muted";
   return <article data-home-quality-row="true" className={`grid min-w-0 gap-2 px-2 py-2.5 text-[13px] md:items-center md:gap-3 md:text-xs xl:text-[13px] ${qualityColumns}`}>
     <div className="min-w-0"><MobileFieldLabel>{translate(language, "record")}</MobileFieldLabel>{identity}<span className="block truncate text-[11px] font-medium text-slate">{formatRecruitmentId(issue.entityId)}</span></div>
-    <div className="min-w-0"><MobileFieldLabel>{translate(language, "issue")}</MobileFieldLabel><span className="block break-words font-medium text-navy">{issue.title}</span></div>
+    <div className="min-w-0"><MobileFieldLabel>{translate(language, "issue")}</MobileFieldLabel><span className="block break-words font-medium text-navy">{copy.title}</span></div>
     <div className="min-w-0"><MobileFieldLabel>{translate(language, "severity")}</MobileFieldLabel><Tag appearance="soft" tone={severityTone}>{severityLabel(language, issue.severity)}</Tag></div>
-    <div className="min-w-0"><MobileFieldLabel>{translate(language, "explanation")}</MobileFieldLabel><span className="block break-words font-medium text-slate">{issue.detail}</span></div>
+    <div className="min-w-0"><MobileFieldLabel>{translate(language, "explanation")}</MobileFieldLabel><span className="block break-words font-medium text-slate">{copy.detail}</span></div>
     <div className="min-w-0"><MobileFieldLabel>{translate(language, "context")}</MobileFieldLabel><span className="block break-words text-slate">{translate(language, issue.entity === "offer" ? "workspaceOffer" : issue.entity)}{site ? ` · ${site}` : ""}</span></div>
-    <div className="min-w-0"><MobileFieldLabel>{translate(language, "action")}</MobileFieldLabel>{issue.href && issue.actionLabel ? <Link className="inline-flex min-h-11 items-center rounded-md px-2 text-xs font-semibold text-primary hover:bg-primary/5 focus:outline-none focus:ring-2 focus:ring-primary/30 md:min-h-9" href={issue.href}>{issue.actionLabel}</Link> : <span className="text-slate">—</span>}</div>
+    <div className="min-w-0"><MobileFieldLabel>{translate(language, "action")}</MobileFieldLabel>{issue.href && copy.actionLabel ? <Link className="inline-flex min-h-11 items-center rounded-md px-2 text-xs font-semibold text-primary hover:bg-primary/5 focus:outline-none focus:ring-2 focus:ring-primary/30 md:min-h-9" href={issue.href}>{copy.actionLabel}</Link> : <span className="text-slate">—</span>}</div>
   </article>;
 }
 

@@ -62,11 +62,15 @@ test("Home sourcing and quality use the requested Thai copy", async ({ page }) =
   await page.getByRole("tab").nth(2).click();
   await expect(page.getByRole("tabpanel")).toContainText("ต้องอัปเดตข้อมูล");
   await expect(page.getByRole("tabpanel")).toContainText("บันทึกข้อมูลแล้ว");
+  await page.route("**/rest/v1/rpc/app_home_quality_page_v1", route => route.fulfill({ json: {
+    totalCount: 1, hasMore: false, nextCursor: null,
+    items: [{ id: "O-123", cursorId: "start-123", entity: "offer", entityId: "123", severity: "warning", title: "New hire confirmation due", detail: "Confirm whether the candidate started work on the first working date.", workspaceCode: "startConfirmationDue", workspaceParams: { candidateId: "C-123" } }]
+  } }));
   await page.getByRole("tab").nth(3).click();
   const quality = page.getByRole("tabpanel").locator("[data-home-quality-row]").first();
   await expect(quality).toBeVisible();
-  await expect(quality.locator("div").nth(1)).toContainText(/[\u0E00-\u0E7F]/);
-  await expect(quality.locator("div").nth(3)).toContainText(/[\u0E00-\u0E7F]/);
+  await expect(quality.getByText("ต้องยืนยันการเริ่มงานของข้อเสนอ 123", { exact: true })).toBeVisible();
+  await expect(quality.getByText("ถึงวันเริ่มงานของ C-123 แล้ว แต่ยังไม่มีการยืนยันว่าเริ่มงาน", { exact: true })).toBeVisible();
 });
 
 test("New Hire Confirmation uses compact accessible phone attendance icons", async ({ page }) => {
@@ -76,10 +80,12 @@ test("New Hire Confirmation uses compact accessible phone attendance icons", asy
   await expectWorkspaceReady(page);
   const welcome = page.getByRole("dialog", { name: "Welcome back" });
   if (await welcome.isVisible()) await welcome.getByRole("button", { name: "Close" }).last().click();
+  await page.getByRole("button", { name: "Close lookup" }).click();
   await page.getByRole("tab", { name: "New Hire Confirmation" }).click();
   const confirm = page.getByRole("tabpanel").getByRole("button", { name: "Accept: Started work" });
   await expect(confirm).toBeVisible();
   expect((await confirm.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+  await confirm.evaluate(button => button.scrollIntoView({ block: "center" }));
   await confirm.click();
   await expect(page.getByRole("dialog", { name: "New Hire Confirmation" })).toBeVisible();
 });
@@ -97,8 +103,8 @@ test("Candidate Pipeline count, sorting, and six-column layout work across width
   const panel = page.getByRole("tabpanel");
   const rows = panel.locator("[data-home-candidate-row]");
   await expect(rows.first()).toBeVisible();
-  const count = await rows.count();
-  await expect(panel.locator("[data-home-candidate-count]")).toHaveText(`${count} active candidates`);
+  await expect(panel.locator("[data-home-candidate-count]")).toHaveText("9 active candidates");
+  await expect(panel.getByRole("navigation", { name: "Record pagination" })).toHaveAttribute("aria-busy", "false");
   const header = panel.locator("[data-home-record-header]");
   for (const label of ["Candidate", "Stage", "Site / owner", "Last Touch", "Pending remark", "Progress"]) await expect(header).toContainText(label);
   const sort = panel.getByLabel("Sort candidate pipeline");
@@ -155,7 +161,7 @@ test("Candidate Pipeline count, sorting, and six-column layout work across width
   }
 });
 
-test("Candidate Pipeline scrolls a crowded desktop table on one viewport", async ({ page }) => {
+test("Candidate Pipeline paginates a crowded list with Candidate Lookup open", async ({ page }) => {
   const mock = await installMockSupabase(page, { role: "admin_recruiter" });
   const seed = mock.data.candidates.find((candidate) => candidate.candidate_id === "C-LINE");
   const seedLogs = mock.data.recruitment_logs.filter((log) => log.candidate_id === "C-LINE");
@@ -163,7 +169,10 @@ test("Candidate Pipeline scrolls a crowded desktop table on one viewport", async
   for (let index = 0; index < 20; index += 1) {
     const candidateId = `C-MORE-${index}`;
     mock.data.candidates.push({ ...seed, candidate_id: candidateId, name: `More Candidate ${index}`, phone_no: `089${String(index).padStart(7, "0")}` });
-    seedLogs.forEach((log, logIndex) => mock.data.recruitment_logs.push({ ...log, candidate_id: candidateId, log_id: 1000 + index * 10 + logIndex, stage_instance_id: `00000000-0000-4000-8000-${String(1000 + index * 10 + logIndex).padStart(12, "0")}` }));
+    const app = mock.data.candidate_applications!.find(row => row.candidate_id === seed.candidate_id)!;
+    const applicationId = "more-app-" + index;
+    mock.data.candidate_applications!.push({ ...app, candidate_id: candidateId, application_id: applicationId });
+    seedLogs.forEach((log, logIndex) => mock.data.recruitment_logs.push({ ...log, candidate_id: candidateId, application_id: applicationId, log_id: 1000 + index * 10 + logIndex, stage_instance_id: `00000000-0000-4000-8000-${String(1000 + index * 10 + logIndex).padStart(12, "0")}` }));
   }
   await page.setViewportSize({ width: 768, height: 800 });
   await page.goto("/home");
@@ -174,12 +183,30 @@ test("Candidate Pipeline scrolls a crowded desktop table on one viewport", async
   const panel = page.getByRole("tabpanel");
   const viewport = panel.locator("[data-home-candidate-scroll]");
   const rows = panel.locator("[data-home-record-list]");
-  expect(await viewport.evaluate((element) => element.scrollHeight > element.clientHeight && element.scrollWidth > element.clientWidth)).toBe(true);
-  expect(await rows.evaluate((element) => getComputedStyle(element).overflowY)).toBe("visible");
-  await viewport.evaluate((element) => { element.scrollTop = 160; element.scrollLeft = 120; });
-  expect(await viewport.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
-  expect(await viewport.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+  const pager = panel.getByRole("navigation", { name: "Record pagination" });
+  const lookup = page.getByRole("dialog", { name: "Candidate lookup" });
+  await expect(pager).not.toHaveAttribute("data-record-page-size", "7");
+  await expect(pager).toHaveAttribute("aria-busy", "false");
+  await expect(pager).toContainText(/1\/[2-9]/);
+  expect(await viewport.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true);
+  expect(await rows.evaluate(element => getComputedStyle(element).overflowY)).toBe("visible");
+  await viewport.evaluate(element => { element.scrollLeft = 120; });
+  expect(await viewport.evaluate(element => element.scrollLeft)).toBeGreaterThan(0);
   await expect(panel.locator("[data-home-record-header]")).toBeVisible();
+  await expect(lookup).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await pager.getByRole("button", { name: "Next page" }).click();
+  await expect(pager).toContainText(/2\/[2-9]/);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(pager).toHaveAttribute("data-record-page-size", "7");
+  await expect(pager).toContainText(/1\/[2-9]/);
+  await expect(rows.locator("[data-home-candidate-row]")).toHaveCount(7);
+  await expect(lookup).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  await pager.getByRole("button", { name: "Next page" }).click();
+  await expect(pager).toContainText(/2\/[2-9]/);
+  await pager.getByRole("button", { name: "Previous page" }).press("Enter");
+  await expect(pager).toContainText(/1\/[2-9]/);
 });
 
 test("Candidate Pipeline shows recorded touch, fallback, and current pending remark", async ({ page }) => {

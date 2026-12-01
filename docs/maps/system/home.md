@@ -52,3 +52,7 @@ If the task changes schema, environment or release state, cross to [Setup](../SE
 Footer/loading boundaries: [contract](../../design/home.md#record-footer-placement-and-loading); search data-home-record-pagination, homeIdentity; [checks](../../../tests/e2e/design-adjustments.spec.ts).
 
 New Hire Confirmation icon pair: StartConfirmationCard and onConfirmStart(offer, outcome) → [shared attendance](../../../src/components/ui/AttendanceDecisionActions.tsx); [contract](../../design/home.md#recruitment-records); [checks](../../../tests/e2e/design-refinement.spec.ts).
+
+### Recruitment Records presentation
+
+Search `HomeRecordHeader`, `RecordPagination`, `--candidate-lookup-clearance`, `localizeWorkspaceIssue`. [Home tabs](../../design/home.md#recruitment-records) → [shared pager](../../design/controls.md#records-tables-and-fixed-pagination) → [browser checks](../../../tests/e2e/home-candidate-pipeline.spec.ts).

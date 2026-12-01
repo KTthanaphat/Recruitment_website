@@ -38,6 +38,24 @@ export function CandidateLookup({client,scope,language,onOpen}:{client:SupabaseC
  const showResults=view.status!=="idle"||view.page.items.length>0;
  const phoneModal=view.open&&phone&&showResults;
  useOverlayScrollLock(phoneModal);
+ useEffect(() => {
+   const lookup = view.open ? panel.current : launcher.current;
+   if (!lookup) return;
+   const root = document.documentElement;
+   const update = () => {
+     const clearance = window.innerHeight - lookup.getBoundingClientRect().top;
+     root.style.setProperty("--candidate-lookup-clearance", Math.max(0, Math.ceil(clearance)) + "px");
+   };
+   const observer = new ResizeObserver(update);
+   observer.observe(lookup);
+   window.addEventListener("resize", update);
+   update();
+   return () => {
+     observer.disconnect();
+     window.removeEventListener("resize", update);
+     root.style.removeProperty("--candidate-lookup-clearance");
+   };
+ }, [view.open, phoneModal]);
  useEffect(()=>{if(currentScope!==scope){currentScope=scope;clearCandidateLookup(true);setComposing(false);}const query=matchMedia("(max-width: 639px)");const update=()=>setPhone(query.matches);update();query.addEventListener("change",update);return()=>query.removeEventListener("change",update);},[scope]);
  useEffect(()=>{const {data}=client.auth.onAuthStateChange(event=>{if(event==="SIGNED_OUT")clearCandidateLookup(true);});const invalidate=()=>clearCandidateLookup();window.addEventListener("recruitment:lookup-invalidate",invalidate);return()=>{data.subscription.unsubscribe();window.removeEventListener("recruitment:lookup-invalidate",invalidate);};},[client]);
 

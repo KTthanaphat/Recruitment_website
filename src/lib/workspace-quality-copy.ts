@@ -17,7 +17,7 @@ const issueKeys: Record<WorkspaceQualityIssueCode, string> = {
 };
 
 export function localizeWorkspaceIssue(issue: DataQualityIssue, language: Language): DataQualityIssue {
-  if (!issue.workspaceCode) return issue;
+  if (!issue.workspaceCode || !Object.hasOwn(issueKeys, issue.workspaceCode)) return issue;
   const key = issueKeys[issue.workspaceCode];
   const matchedFields = String(issue.workspaceParams?.fields ?? "")
     .split(",")

@@ -3,6 +3,7 @@ import { formatLocalDateInput } from "./dates";
 import { requisitionQueryAffected, type RequisitionActionReceipt } from "./requisition-action-receipt";
 import { scheduleRecruitmentRead } from "./recruitment-read-scheduler";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { DataQualityIssue } from "@/lib/operations";
 import type { DashboardLevel } from "@/lib/dashboard-filters";
 import type { PerformanceBand, PerformanceCell, PerformanceMetrics, PerformanceRange, StartAttendance } from "@/lib/recruitment-performance";
 import type { PipelineFunnelRow } from "@/components/ui/PipelineFunnel";
@@ -198,7 +199,7 @@ export async function loadHomeBannerSummary(client: SupabaseClient, scope: Pick<
     return result;
   });
 }
-export type HomeQualityIssue = { id: string; cursorId: string; severity: "blocking" | "warning" | "info"; entity: "requisition" | "candidate" | "offer" | "sourcing" | "pipeline"; entityId: string; title: string; detail: string; actionLabel?: string; href?: string; workspaceCode?: string; workspaceParams?: Record<string, string | number> };
+export type HomeQualityIssue = DataQualityIssue & { cursorId: string };
 export type HomeQualityPage = { items: HomeQualityIssue[]; totalCount: number; hasMore: boolean; nextCursor: { severity: number; title: string; id: string } | null };
 export type SourcingStageChannelKey = "channel_fb"|"channel_jobthai"|"channel_jobtopgun"|"channel_jobdb"|"channel_jobbkk"|"channel_linkedin"|"channel_walkin"|"channel_referral"|"channel_others"|"unknown";
 export type SourcingSummary = {
@@ -225,7 +226,7 @@ export async function loadHomeSummary(client: SupabaseClient, scope: Pick<Dashbo
     return result;
   });
 }
-export async function loadHomeQualityPage(client: SupabaseClient,input:{scope:Pick<DashboardSummaryScope,"headerSite"|"headerPic"|"priorityOnly">;groupId?:string|null;docId?:string|null;today:string;cursor?:HomeQualityPage["nextCursor"];limit?:25|50;profileKey:string;refreshKey?:number}):Promise<HomeQualityPage>{
+export async function loadHomeQualityPage(client: SupabaseClient,input:{scope:Pick<DashboardSummaryScope,"headerSite"|"headerPic"|"priorityOnly">;groupId?:string|null;docId?:string|null;today:string;cursor?:HomeQualityPage["nextCursor"];limit?:number;profileKey:string;refreshKey?:number}):Promise<HomeQualityPage>{
   const groupId=input.groupId??null,docId=input.docId??null;
   if(groupId===""||docId==="")throw new Error("Home quality scope IDs must be exact nonempty values");
   const namespace=await cacheNamespace(client,input.profileKey),limit=input.limit??25,scope={...input.scope,...(groupId?{groupId}:{}),...(docId?{docId}:{})},key=JSON.stringify(["home-quality",namespace,scope,input.today,input.cursor??null,limit,input.refreshKey??0]);
