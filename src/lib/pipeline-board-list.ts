@@ -26,7 +26,7 @@ export function usePipelineBoardList(input: Parameters<typeof useRecruitmentList
   const revealGeneration = useRef({ request: "", identity: "" });
   function revealCard() {
     const receipt = latestCandidateReceipt(client, accessScope);
-    if (!receipt || !candidateActionReveals(receipt.operation) || handledReveal.current === receipt.request_id) return null;
+    if (!receipt || !candidateActionReveals(receipt.operation, receipt.effects) || handledReveal.current === receipt.request_id) return null;
     const card = receipt.cards.find(value => filters.boardFilter === "failed" ? value.latest_result === 0 && (!filters.stage || value.latest_process === filters.stage) : filters.boardFilter === "passed_offer" ? value.latest_process === "Offer" && value.latest_result === 1 : value.latest_process === filters.stage && value.latest_result !== 0 && !(value.latest_process === "Offer" && value.latest_result === 1));
     return card ? { receipt, card } : null;
   }

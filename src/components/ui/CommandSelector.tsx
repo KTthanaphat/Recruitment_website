@@ -76,7 +76,7 @@ export function CommandSelector({
   }
   function choose(option: CommandOption | undefined) { if (!option || option.disabled) return; onValueChange(option.value); setOpen(false); triggerRef.current?.focus(); }
   function onKeyDown(event: KeyboardEvent<HTMLButtonElement>) {
-    if (event.key === "Escape") { setOpen(false); return; }
+    if (event.key === "Escape") { if (open) { event.preventDefault(); setOpen(false); } return; }
     if (["Enter", " ", "ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
       event.preventDefault();
       if (!open) { openAt(event.key === "End" ? enabledIndices[enabledIndices.length - 1] : event.key === "ArrowUp" && selectedIndex > 0 ? selectedIndex - 1 : selectedIndex); return; }

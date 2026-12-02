@@ -30,7 +30,7 @@ export function applicationCandidates(data: DashboardData): Candidate[] {
   if (!data.candidate_applications) return data.candidates;
   return data.candidate_applications.flatMap(application => {
     const profile = data.candidates.find(candidate => candidate.candidate_id === application.candidate_id);
-    return profile ? [{ ...profile, application_id: application.application_id, application_state: application.state, group_id: application.group_id, doc_group_id: null, created_at: application.created_at }] : [];
+    return profile ? [{ ...profile, application_id: application.application_id, application_state: application.state, sourcing_type: application.sourcing_type ?? null, group_id: application.group_id, doc_group_id: null, created_at: application.created_at }] : [];
   });
 }
 

@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { DashboardData, Candidate, EnrichedCandidate, CandidateApplication, RecruitmentLog, ApplicationAssignment, CandidateNote, CandidateReference, CandidateProfileCapabilities, MaskedCandidateSummary } from "@/types/recruitment";
-export const CANDIDATE_ACTIONS = ["app_start_pipeline_stage_v2", "app_update_pipeline_pending_v2", "app_complete_pipeline_stage_v2", "app_pass_pipeline_jump_v2", "app_correct_pipeline_stage_record_v3", "app_upsert_candidate_profile_v2", "app_upsert_candidate_note_v2", "app_create_candidate_application_v1", "app_transfer_candidate_application_v1"] as const;
+export const CANDIDATE_ACTIONS = ["app_start_pipeline_stage_v2", "app_update_pipeline_pending_v2", "app_complete_pipeline_stage_v2", "app_pass_pipeline_jump_v2", "app_correct_pipeline_stage_record_v3", "app_upsert_candidate_profile_v2", "app_upsert_candidate_note_v2", "app_create_candidate_application_v1", "app_transfer_candidate_application_v1", "app_set_application_sourcing_v1", "app_edit_candidate_application_v1"] as const;
 export function isCandidateAction(operation: string) { return (CANDIDATE_ACTIONS as readonly string[]).includes(operation); }
 export type CandidateActionReceipt = { commit_epoch?: number; context?: { groups: DashboardData["position_groups"]; links: DashboardData["document_groups"]; requisitions: DashboardData["requisitions"] }; version: 1; request_id: string; operation: string; candidate_id: string; application_ids: string[];
  profile: { candidate: Candidate | null; capabilities: CandidateProfileCapabilities | null; masked: MaskedCandidateSummary | null };
@@ -90,7 +90,7 @@ export function patchCandidateDataSince(client: object, scope: string, data: Das
 export function latestCandidateReceipt(client: object | null, scope: string) { return client ? store(client, scope).receipts.at(-1)?.receipt ?? null : null; }
 export function acknowledgeCandidateReconciliation(client: object, candidateId: string) { lockSet(uncertain, client).delete(candidateId); }
 
-export function candidateActionReveals(operation: string) { return ["app_start_pipeline_stage_v2", "app_complete_pipeline_stage_v2", "app_pass_pipeline_jump_v2", "app_correct_pipeline_stage_record_v3", "app_create_candidate_application_v1", "app_transfer_candidate_application_v1"].includes(operation); }
+export function candidateActionReveals(operation: string, effects: readonly string[]) { return (operation === "app_edit_candidate_application_v1" && effects.includes("summary")) || ["app_start_pipeline_stage_v2", "app_complete_pipeline_stage_v2", "app_pass_pipeline_jump_v2", "app_correct_pipeline_stage_record_v3", "app_create_candidate_application_v1", "app_transfer_candidate_application_v1"].includes(operation); }
 
 export type CandidateActionTiming = { phase: "write" | "response-to-display" | "reconciliation"; durationMs: number };
 const timingObservers = new Set<(timing: CandidateActionTiming) => void>();

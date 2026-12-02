@@ -8,7 +8,7 @@ async function setDateValue(page: Parameters<typeof installMockSupabase>[0], nam
 }
 
 async function selectCommandOption(page: Parameters<typeof installMockSupabase>[0], fieldName: string, option: string) {
-  await page.locator(`button[aria-label="${fieldName}"]`).click();
+  await page.locator(`select[name="${fieldName}"]`).locator("..").getByRole("button").first().click();
   await page.getByRole("option").filter({ hasText: option }).click();
 }
 
@@ -28,8 +28,14 @@ test("candidate creation form enforces required fields before review", async ({ 
   await expect(dialog.getByLabel("Phone No.")).not.toHaveAttribute("required", "");
   await selectCommandOption(page, "group_id", "GRP-ENG");
   await selectCommandOption(page, "channel", "Facebook");
-  await setDateValue(page, "first_contact_date", "2026-05-31");
+  await dialog.getByRole("button", { name: "First Contact Date", exact: true }).click();
+  await page.getByRole("button", { name: "24/07/2026", exact: true }).click();
 
+  await dialog.getByRole("button", { name: "Review changes" }).click();
+  await expect(page.getByText("Choose Passive or Active for this application.", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Review and edit", exact: true }).click();
+  await page.getByRole("button", { name: "Sourcing type", exact: true }).click();
+  await page.getByRole("option", { name: "Passive", exact: true }).click();
   await dialog.getByRole("button", { name: "Review changes" }).click();
   await expect(page.getByRole("dialog", { name: "Confirm Save" })).toBeVisible();
 });
@@ -67,6 +73,8 @@ test("candidate email is optional, shown in detail, and validated when supplied"
   await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("Email Validation");
   await dialog.getByLabel("Email").fill("not-an-email");
   await selectCommandOption(page, "group_id", "GRP-ENG");
+  await page.getByRole("button", { name: /^(Sourcing type|รูปแบบการสรรหา)$/ }).click();
+  await page.getByRole("option", { name: /^Passive/ }).click();
   await selectCommandOption(page, "channel", "Facebook");
   await setDateValue(page, "first_contact_date", "2026-05-31");
   await dialog.getByRole("button", { name: "Review changes" }).click();
@@ -105,6 +113,8 @@ test("candidate reference name is required only for Referral channel", async ({ 
   await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("Referral Candidate");
   await dialog.getByLabel("Phone No.").fill("0899999999");
   await selectCommandOption(page, "group_id", "GRP-ENG");
+  await page.getByRole("button", { name: /^(Sourcing type|รูปแบบการสรรหา)$/ }).click();
+  await page.getByRole("option", { name: /^Passive/ }).click();
   await setDateValue(page, "first_contact_date", "2026-06-02");
   await selectCommandOption(page, "channel", "Referral");
   await expect(dialog.getByLabel("Reference Name")).toBeVisible();

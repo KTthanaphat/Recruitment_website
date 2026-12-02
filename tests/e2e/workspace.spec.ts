@@ -15,14 +15,18 @@ test("workspace Pipeline submits the locked group ID when creating a candidate",
   await expect(dialog.getByRole("textbox", { name: "Search Application group" })).toHaveCount(0);
   expect(mock.rpcCalls.filter(call => call.endpoint === "app_application_destinations_page_v1")).toHaveLength(0);
   await dialog.getByRole("textbox", { name: "Name", exact: true }).fill("Workspace Candidate");
+  await dialog.locator('input[name="first_contact_date"]').evaluate((input: HTMLInputElement) => { input.value ||= "2026-07-24"; });
   await dialog.getByRole("button", { name: "Channel" }).click();
   await page.getByRole("option", { name: "Facebook", exact: true }).click();
+  await dialog.getByRole("button", { name: "Sourcing type", exact: true }).click();
+  await page.getByRole("option", { name: "Passive", exact: true }).click();
   await dialog.getByRole("button", { name: "Review changes" }).click();
 
   const confirmation = page.getByRole("dialog", { name: "Confirm Save" });
-  await expect(confirmation.locator("pre")).toContainText('"group_id": "GRP-TECH"');
+  await expect(confirmation.getByText("GRP-TECH", { exact: true })).toBeVisible();
+  await expect(confirmation.getByText("Passive", { exact: true })).toBeVisible();
   await confirmation.getByRole("button", { name: "Save changes" }).click();
-  expect(mock.rpcCalls.at(-1)).toMatchObject({ endpoint: "app_upsert_candidate_profile_v2", payload: { group_id: "GRP-TECH" } });
+  await expect.poll(() => mock.rpcCalls.findLast(call => call.endpoint === "app_upsert_candidate_profile_v2")?.payload).toMatchObject({ group_id: "GRP-TECH", sourcing_type: "passive" });
 });
 
 test("workspace group lock also holds when creating an application for an existing candidate", async ({ page }) => {
@@ -41,12 +45,14 @@ test("workspace group lock also holds when creating an application for an existi
   await expect(lockedGroup).toContainText("Technician (GRP-TECH)");
   await expect(dialog.locator('input[type="hidden"][name="group_id"]')).toHaveCount(1);
   expect(mock.rpcCalls.filter(call => call.endpoint === "app_application_destinations_page_v1")).toHaveLength(0);
+  await dialog.getByRole("button", { name: "Sourcing type", exact: true }).click();
+  await page.getByRole("option", { name: "Passive", exact: true }).click();
   await dialog.getByRole("button", { name: "Review changes" }).click();
   const confirmation = page.getByRole("dialog", { name: "Confirm Save" });
-  await expect(confirmation.locator("pre")).toContainText('"group_id": "GRP-TECH"');
-  await expect(confirmation.locator("pre")).toContainText('"candidate_id": "C-PHONE"');
+  await expect(confirmation.getByText("GRP-TECH", { exact: true })).toBeVisible();
+  await expect(confirmation.getByText("Passive", { exact: true })).toBeVisible();
   await confirmation.getByRole("button", { name: "Save changes" }).click();
-  expect(mock.rpcCalls.at(-1)).toMatchObject({ endpoint: "app_create_candidate_application_v1", payload: { candidate_id: "C-PHONE", group_id: "GRP-TECH" } });
+  await expect.poll(() => mock.rpcCalls.findLast(call => call.endpoint === "app_create_candidate_application_v1")?.payload).toMatchObject({ candidate_id: "C-PHONE", group_id: "GRP-TECH", sourcing_type: "passive" });
 });
 
 test("filled workspace allows correcting its final saved sourcing week", async ({ page }) => {

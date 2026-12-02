@@ -227,7 +227,7 @@ begin
       jsonb_build_object('candidate',jsonb_build_object('candidate_id',c.candidate_id,'name',c.name,'nickname',c.nickname,'phone_no',c.phone_no,'email',c.email,'home_site',c.home_site,
         'created_by',c.created_by,'responsible_recruiter_id',c.responsible_recruiter_id,'doc_group_id',c.doc_group_id,'ref_name',c.ref_name,'candidate_folder_url',c.candidate_folder_url,
         'first_contact_date',c.first_contact_date,'channel',c.channel,'updated_at',c.updated_at,'created_at',a.created_at,
-        'application_id',a.application_id,'application_state',a.state,'group_id',a.group_id,'doc_ids',coalesce(ctx.doc_ids,'{}'::text[]),
+        'application_id',a.application_id,'application_state',a.state,'sourcing_type',a.sourcing_type,'group_id',a.group_id,'doc_ids',coalesce(ctx.doc_ids,'{}'::text[]),
         'doc_id',array_to_string(ctx.doc_ids,', '),'group_position',pg.group_position,'sites',coalesce(ctx.sites,'{}'::text[]),
         'person_in_charges',coalesce(ctx.owners,'{}'::text[]),'site',array_to_string(ctx.sites,', '),'person_in_charge',array_to_string(ctx.owners,', '),
         'latest_process',coalesce(lat.recruitment_process,'No activity'),'latest_result',lat.result,'latest_log_date',lat.log_date,'accepted_date',off.accepted_date),

@@ -61,6 +61,10 @@ If the task changes schema, environment or release state, cross to [Setup](../SE
 - Search: `CandidateProfile`, `candidate_applications`, `application_id`, `APPLICATION_SELECTION_REQUIRED`, `app_transfer_candidate_application_v1`, `entry_assignment_id`, `outcome_assignment_id`.
 - Checks: [SQL](../../../tests/db/candidate-applications.sql), [browser](../../../tests/e2e/candidate-applications.spec.ts). Impacts: [Reporting](reporting.md), [Integrations](integrations.md), [Workspace](workspace.md).
 
+## Application sourcing type
+
+Search `sourcing_type`, `ApplicationSourcingField`, `app_edit_candidate_application_v1`. [Edit dialog](../../design/candidate-detail.md#edit-application). [Behavior](../../WEBSITE_STRUCTURE.md#independent-candidate-profiles) · [Controls](../../design/candidate-detail.md#application-sourcing-type) · [Schema](../../../supabase/schemas/README.md#candidate-applications) · [Browser](../../../tests/e2e/application-sourcing.spec.ts) · [SQL rehearsal](../../../scripts/verify-application-sourcing.cjs).
+
 ## Candidate deletion and application group labels
 
 Owner: [RecruitmentWorkspace](../../../src/components/RecruitmentWorkspace.tsx) (detailBody, CandidatePrefillFields, DestinationControls). Contract: [delete action and group labels](../../design/candidate-detail.md#candidate-deletion-and-application-group-labels). Checks: [candidate profile](../../../tests/e2e/candidate-profile-redesign.spec.ts), [locked workspace group](../../../tests/e2e/workspace.spec.ts), [rollback-only delete SQL](../../../tests/db/candidate-delete.sql). Backend: [candidate-delete contract](../../../supabase/schemas/README.md#candidate-deletion).

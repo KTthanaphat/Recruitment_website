@@ -43,6 +43,16 @@ Inspect long bilingual names, absent contacts, Pending/failed/completed cases, v
 
 Selected application content keeps the existing drawer hierarchy and stage controls. Summaries show current group, stage, lifecycle and transfer history. Earlier entry/outcome assignments remain labeled; a carried Pending states that it began before reassignment. Transfer review includes source, destination, stage, pending work, required reason and version. Use existing CV folder links; no upload redesign. The single profile note shows its saved text, last editor and edit time directly under Position interests, without an inline editor. Creator/admin edit through the existing profile form; application PICs read only; other readers see a locked placeholder. Phone registry rows use labeled fields and wrap long contacts/interests.
 
+## Edit application
+
+The Application details pencil matches the profile pencil and opens a single Edit application dialog. Active applications expose the group selector and a reason for a changed group. Search by group ID or position inside the opened Destination group dropdown. Closed applications show their group as read-only. Review in the same dialog shows only changes, previous and proposed values, and stage context for a transfer. Back to edit retains the draft. Cancel and Escape return focus to the pencil. A rejected save keeps the draft. Reload a stale application before reviewing it again.
+
+## Application sourcing type
+
+Show Sourcing type under Application details for the selected application, with sourcing in the Edit application dialog for users who can manage that application. Use the shared selector and an initially unselected placeholder beside Application group for each creation path. Show short definitions and carry the chosen value into save review, including after duplicate review. A talent-pool profile has no application selector for sourcing type. Use localized text for both choices and Not recorded.
+
+In Pipeline Table, place the display column after Group and use a labeled value on mobile record cards. Each stage row displays the current value of its own application. The existing sort, filters and row membership apply. [Business rules](../WEBSITE_STRUCTURE.md#independent-candidate-profiles).
+
 ## Candidate deletion and application group labels
 
 Show the trash icon beside the drawer Close control only to system admins. Match their button dimensions, icon size, and vertical alignment, retaining the expanded touch targets. It opens the existing irreversible delete confirmation and uses app_delete_recruitment_record for the whole candidate profile and linked data. In candidate record forms, show each group as Position name (GRP-ID) in options and selected or locked values; submit the unchanged group ID.
@@ -74,7 +84,6 @@ Remove the redundant Offer record title. Keep requisition ID and a labeled penci
 ### New-candidate profile selector and field order
 
 The “Use existing candidate” control shows the selected candidate in its closed trigger. Search by ID/name appears at the top of the opened selector menu, above matching candidates; do not render a separate search field while the selector is closed or a user-facing next-page action. Keep server-side search and existing access/loading/error states so records beyond the initial page remain discoverable. In the new-candidate form, place First Contact Date, Position interests, and Profile note after Email and before Application group. Pair the date with a compact Position interests field on desktop; Profile note spans the form width. Stack these fields on phones and preserve validation and save behavior.
-`Reassign application` is a compact secondary action at the upper-right of Application details. Preserve its existing authorization, reason, review, loading and error behavior.
 
 ## Flat sections and contact-review warning
 

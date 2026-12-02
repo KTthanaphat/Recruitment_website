@@ -34,7 +34,11 @@ test("new profile has adjacent identity fields, no ownership fields, and contact
  const a=await name.boundingBox(),b=await nickname.boundingBox();expect(Math.abs(a!.y-b!.y)).toBeLessThan(4);expect(b!.x).toBeGreaterThan(a!.x);
  await name.fill("New separate candidate");await nickname.fill("Newbie");
  const existing=mock.data.candidates[0];await form.locator('[name="phone_no"]').fill(existing.phone_no!);await form.locator('[name="email"]').fill(existing.email!);
- await form.getByRole("button",{name:"Channel",exact:true}).click();await page.getByRole("option",{name:"LinkedIn",exact:true}).click();
+ await form.getByRole("button",{name:"Application group (optional)",exact:true}).click();
+ await page.getByRole("option",{name:/GRP-ENG/}).click();
+ await form.getByRole("button",{name:"Sourcing type",exact:true}).click();
+ await page.getByRole("option",{name:"Passive",exact:true}).click();
+ await form.getByRole("button",{name:"Channel",exact:true}).click();await page.getByRole("option",{name:"Facebook",exact:true}).click();
  await form.getByRole("button",{name:"First Contact Date",exact:true}).click(); await page.getByRole("button",{name:"24/07/2026",exact:true}).click();
  await form.getByRole("button",{name:"Review changes",exact:true}).click();
  const duplicate=page.getByRole("dialog",{name:"Matching candidate contacts"});await expect(duplicate).toBeVisible();await expect(duplicate).toContainText(existing.candidate_id);
@@ -55,7 +59,7 @@ test("new profile has adjacent identity fields, no ownership fields, and contact
  const count=mock.data.candidates.length;expect(count).toBeGreaterThan(0);await confirm(page);
  expect(mock.data.candidates.length).toBe(count+1);
  const write=mock.rpcCalls.findLast(row=>row.endpoint==="app_upsert_candidate_profile_v2")!;
- expect(write.payload).toMatchObject({name:"New separate candidate",duplicate_review:{matches:expect.arrayContaining([expect.objectContaining({candidate_id:existing.candidate_id})])}});
+ expect(write.payload).toMatchObject({name:"New separate candidate",group_id:"GRP-ENG",sourcing_type:"passive",duplicate_review:{matches:expect.arrayContaining([expect.objectContaining({candidate_id:existing.candidate_id})])}});
  expect(write.payload).not.toHaveProperty("home_site");expect(write.payload).not.toHaveProperty("responsible_recruiter_id");
 });
 
@@ -124,7 +128,7 @@ test("a creator whose role is now viewer remains read-only without cached capabi
  await expect(page.getByRole("heading",{name:"Candidate profile",exact:true})).toBeVisible();
  await expect(page.getByRole("button",{name:"Edit profile",exact:true})).toHaveCount(0);
  await expect(page.getByRole("button",{name:"Add application",exact:true})).toHaveCount(0);
- await expect(page.getByRole("button",{name:"Reassign application",exact:true})).toHaveCount(0);
+ await expect(page.getByRole("button",{name:"Edit application",exact:true})).toHaveCount(0);
  await expect(page.getByLabel("Edit profile note",{exact:true})).toHaveCount(0);
 });
 
@@ -151,7 +155,7 @@ test("profile warnings precede the read-only profile and the selected tab enclos
  const panel=page.getByRole("tabpanel");await expect(panel).toHaveCSS("border-top-width","1px");
  await expect(panel.getByRole("heading",{name:"Candidate Pipeline Journey",exact:true})).toBeVisible();
  await expect(panel.getByRole("heading",{name:"Application details",exact:true})).toBeVisible();
- await expect(panel.getByRole("button",{name:"Reassign application",exact:true})).toBeVisible();
+ await expect(panel.getByRole("button",{name:"Edit application",exact:true})).toBeVisible();
  await expect(panel.getByText(mock.data.candidate_applications!.find(row=>row.candidate_id==="C-HR")!.application_id,{exact:true})).toHaveCount(0);
  await expect(panel.locator('[aria-label="Profile warnings"]')).toHaveCount(0);
 });
@@ -163,8 +167,9 @@ test("destination choices exclude historical groups for new journeys but allow t
  await page.getByRole("button",{name:"Add application",exact:true}).click();
  await expect(page.getByLabel("Destination group",{exact:true}).locator(`option[value="${originalGroup}"]`)).toHaveCount(0);
  await page.getByRole("button",{name:"Cancel",exact:true}).click();
- await page.getByRole("button",{name:"Reassign application",exact:true}).click();
- await expect(page.getByLabel("Destination group",{exact:true}).locator(`option[value="${originalGroup}"]`)).toHaveCount(1);
+ await page.getByRole("button",{name:"Edit application",exact:true}).click();
+ await page.getByRole("button",{name:"Destination group",exact:true}).click();
+ await expect(page.getByRole("option",{name:new RegExp(originalGroup)})).toHaveCount(1);
 });
 
 test("a server-side historical-group rejection explains the rule and preserves the application draft",async({page})=>{
@@ -172,10 +177,13 @@ test("a server-side historical-group rejection explains the rule and preserves t
  await page.route("**/rest/v1/rpc/app_candidate_action_v1",route=>route.fulfill({status:400,contentType:"application/json",body:JSON.stringify({code:"P0001",message:"APPLICATION_GROUP_ALREADY_USED"})}));
  await page.goto("/candidates?detailType=candidate&detailId=C-HR");await expectWorkspaceReady(page);
  await page.getByRole("button",{name:"Add application",exact:true}).click();await page.getByLabel("Destination group",{exact:true}).selectOption("GRP-TECH");
+ await page.getByRole("button",{name:"Sourcing type",exact:true}).click();
+ await page.getByRole("option",{name:"Passive",exact:true}).click();
  await page.getByRole("button",{name:"Review application",exact:true}).click();await confirm(page);
  await expect(page.getByText("This candidate already has a journey for this group. Choose another group, or return the original journey.",{exact:true})).toBeVisible();
  await page.getByRole("button",{name:"Review and edit",exact:true}).click();
  await expect(page.getByLabel("Destination group",{exact:true})).toHaveValue("GRP-TECH");
+ await expect(page.getByRole("button",{name:"Sourcing type",exact:true})).toHaveText("Passive");
 });
 
 for(const language of ["en","th"] as const) for(const width of [360,390,768,1440]) test(`profile drawer ${language} ${width}px has no page overflow`,async({page})=>{

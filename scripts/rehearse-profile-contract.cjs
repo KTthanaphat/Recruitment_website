@@ -578,6 +578,16 @@ async function main() {
   if (process.argv.includes('--requisition-actions')) await require('./verify-requisition-actions.cjs')(db, root);
   if (process.argv.includes("--contact-lookup")) await require("./verify-contact-lookup.cjs")(db, root);
   if (process.argv.includes("--confidentiality")) await require("./verify-confidentiality.cjs")(db, root);
+  if (process.argv.includes('--application-sourcing') || process.argv.includes('--application-sourcing-preview')) {
+    const sourcing = require('./verify-application-sourcing.cjs');
+    await sourcing.applyMigration(db, root);
+    if (process.argv.includes('--application-sourcing-preview')) {
+      await sourcing.seedPreview(db, root);
+      await require('./preview-application-sourcing.cjs').serve(db, sourcing.admin);
+    } else {
+      await sourcing.verify(db);
+    }
+  }
   await db.close();
 }
-main().catch(async error=>{console.error(error.message);await db.close();process.exitCode=1;});
+main().catch(async error=>{console.error(error.stack ?? error.message);await db.close();process.exitCode=1;});

@@ -12,6 +12,15 @@ type Dictionary = Record<string, string>;
 type TranslateParams = Record<string, string | number | null | undefined>;
 
 const en: Dictionary = {
+  applicationSourcingType: "Sourcing type",
+  applicationSourcingPlaceholder: "Choose a sourcing type",
+  applicationSourcingPassive: "Passive",
+  applicationSourcingActive: "Active",
+  applicationSourcingUnrecorded: "Not recorded",
+  applicationSourcingHelp: "Passive · The candidate applied or approached first. Active · The recruiter reached out first.",
+  applicationSourcingRequired: "Choose Passive or Active for this application.",
+  applicationSourcingEdit: "Edit sourcing type",
+  applicationSourcingStale: "This application changed. Review the current value and try again.",
   home: "Home",
   desktopRequiredTitle: "{page} — desktop layout required",
   desktopRequiredMessage: "This page is available in the desktop layout. Use a window at least 1024px wide to continue.",
@@ -526,6 +535,15 @@ const en: Dictionary = {
 };
 
 const th: Dictionary = {
+  applicationSourcingType: "รูปแบบการสรรหา",
+  applicationSourcingPlaceholder: "เลือกรูปแบบการสรรหา",
+  applicationSourcingPassive: "Passive — ผู้สมัครเริ่มติดต่อ",
+  applicationSourcingActive: "Active — ผู้สรรหาเริ่มติดต่อ",
+  applicationSourcingUnrecorded: "ยังไม่ระบุ",
+  applicationSourcingHelp: "Passive · ผู้สมัครสมัครหรือติดต่อเข้ามาก่อน Active · ผู้สรรหาเป็นฝ่ายติดต่อก่อน",
+  applicationSourcingRequired: "โปรดเลือก Passive หรือ Active สำหรับใบสมัครนี้",
+  applicationSourcingEdit: "แก้ไขรูปแบบการสรรหา",
+  applicationSourcingStale: "ใบสมัครนี้มีการเปลี่ยนแปลง โปรดตรวจสอบค่าปัจจุบันแล้วลองอีกครั้ง",
   updateNotSaved: "บันทึกการแก้ไขไม่สำเร็จ",
   updateDenied: "ระบบไม่อนุญาตให้บันทึกการแก้ไขนี้",
   updateDeniedHelp: "ตรวจสอบเหตุผลด้านล่าง แก้ไขข้อมูล แล้วลองอีกครั้ง",

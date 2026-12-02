@@ -80,7 +80,7 @@ begin
  end loop;
  v_result:=jsonb_build_object('ok',true,'id',v_id,'candidate_id',v_id);
  if v_mode='new' and nullif(payload->>'group_id','') is not null then
-  v_result:=public.app_create_candidate_application_v1(jsonb_build_object('candidate_id',v_id,'group_id',payload->>'group_id','opened_date',payload->>'first_contact_date'));
+  v_result:=public.app_create_candidate_application_v1(jsonb_build_object('candidate_id',v_id,'group_id',payload->>'group_id','opened_date',payload->>'first_contact_date','sourcing_type',payload->'sourcing_type'));
  end if;
  return v_result;
 end $$;

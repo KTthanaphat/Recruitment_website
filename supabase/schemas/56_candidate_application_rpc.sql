@@ -11,10 +11,14 @@ begin
   if not app_private.can_match_candidate(v_candidate) then raise exception 'APPLICATION_NOT_AUTHORIZED'; end if;
   perform 1 from public.candidates where candidate_id=v_candidate for update;
   perform app_private.assert_application_destination(v_candidate,v_group);
+  if not coalesce(payload->>'sourcing_type' in ('passive','active'),false) then
+    raise exception 'APPLICATION_SOURCING_TYPE_REQUIRED';
+  end if;
   if v_date>(now() at time zone 'Asia/Bangkok')::date then raise exception 'PIPELINE_DATE_ORDER'; end if;
   if exists(select 1 from app_private.candidate_group_journey_claims where candidate_id=v_candidate and group_id=v_group) then raise exception 'APPLICATION_GROUP_ALREADY_USED'; end if;
   perform set_config('app.action','application:create',true);
-  insert into public.candidate_applications(candidate_id,group_id,created_by) values(v_candidate,v_group,auth.uid()) returning application_id into v_id;
+  insert into public.candidate_applications(candidate_id,group_id,created_by,sourcing_type)
+    values(v_candidate,v_group,auth.uid(),payload->>'sourcing_type') returning application_id into v_id;
   insert into public.candidate_application_assignments(application_id,group_id,actor_id) values(v_id,v_group,auth.uid());
   perform set_config('app.application_id',v_id::text,true);
   insert into public.recruitment_logs(application_id,candidate_id,log_date,recruitment_process,round,result,remark,record_origin)
@@ -23,6 +27,44 @@ begin
   update public.candidates set group_id=case when (select count(*) from public.candidate_applications where candidate_id=v_candidate)=1 then v_group else null end,doc_group_id=null,updated_at=now() where candidate_id=v_candidate;
   return jsonb_build_object('ok',true,'id',v_candidate,'candidate_id',v_candidate,'application_id',v_id);
 end $$;
+
+create or replace function app_private.set_application_sourcing_v1(payload jsonb) returns jsonb
+language plpgsql security definer set search_path='' as $$
+declare
+  v_id uuid := nullif(payload->>'application_id','')::uuid;
+  v_type text := payload->>'sourcing_type';
+  v_row public.candidate_applications%rowtype;
+begin
+  perform app_private.assert_recruitment_writer();
+  if v_id is null or not app_private.can_manage_application(v_id) then
+    raise exception 'APPLICATION_NOT_AUTHORIZED';
+  end if;
+
+  select * into v_row from public.candidate_applications where application_id=v_id for update;
+  if not found or not app_private.can_manage_application(v_id) then
+    raise exception 'APPLICATION_NOT_AUTHORIZED';
+  end if;
+  if nullif(payload->>'candidate_id','') is distinct from v_row.candidate_id then
+    raise exception 'APPLICATION_CANDIDATE_MISMATCH';
+  end if;
+  if nullif(payload->>'expected_version','')::integer is distinct from v_row.version then
+    raise exception 'APPLICATION_STALE_WRITE';
+  end if;
+  if not coalesce(v_type in ('passive','active'),false) then
+    raise exception 'APPLICATION_SOURCING_TYPE_REQUIRED';
+  end if;
+
+  if v_row.sourcing_type is distinct from v_type then
+    perform set_config('app.action','application:sourcing',true);
+    update public.candidate_applications
+      set sourcing_type=v_type,version=version+1,updated_at=now()
+      where application_id=v_id returning * into v_row;
+  end if;
+  return jsonb_build_object('ok',true,'id',v_row.candidate_id,'candidate_id',v_row.candidate_id,
+    'application_id',v_id,'version',v_row.version);
+end $$;
+revoke all on function app_private.set_application_sourcing_v1(jsonb) from public,anon,authenticated;
+grant execute on function app_private.set_application_sourcing_v1(jsonb) to authenticated;
 
 create or replace function public.app_upsert_candidate_profile_v1(payload jsonb) returns jsonb language plpgsql security definer set search_path=public,app_private as $$
 declare v_id text:=nullif(payload->>'candidate_id',''); v_mode text:=coalesce(payload->>'mode','new'); v_home text:=nullif(btrim(payload->>'home_site'),''); v_previous public.candidates%rowtype;
@@ -55,7 +97,7 @@ begin
   end loop;
   v_result:=jsonb_build_object('ok',true,'id',v_id,'candidate_id',v_id);
   if v_mode='new' and nullif(payload->>'group_id','') is not null then
-    v_result:=public.app_create_candidate_application_v1(jsonb_build_object('candidate_id',v_id,'group_id',payload->>'group_id','opened_date',payload->>'first_contact_date'));
+    v_result:=public.app_create_candidate_application_v1(jsonb_build_object('candidate_id',v_id,'group_id',payload->>'group_id','opened_date',payload->>'first_contact_date','sourcing_type',payload->'sourcing_type'));
   end if;
   return v_result;
 end $$;
@@ -76,10 +118,11 @@ begin
   return public.app_upsert_candidate_profile_v1(jsonb_build_object('home_site',v_home,'responsible_recruiter_id',coalesce(v_candidate.responsible_recruiter_id,auth.uid()))||payload);
 end $$;
 
-create or replace function public.app_transfer_candidate_application_v1(payload jsonb) returns jsonb language plpgsql security definer set search_path=public,app_private as $$
+create or replace function app_private.transfer_candidate_application(payload jsonb,p_sourcing_type text) returns jsonb language plpgsql security definer set search_path=public,app_private as $$
 declare v_id uuid:=app_private.resolve_application(payload); v_group text:=nullif(payload->>'group_id',''); v_reason text:=nullif(btrim(payload->>'reason'),''); v_row public.candidate_applications%rowtype; v_source_site text; v_destination_site text;
 begin
   select * into v_row from public.candidate_applications where application_id=v_id for update;
+  if not found or not app_private.can_manage_application(v_id) then raise exception 'APPLICATION_NOT_AUTHORIZED'; end if;
   if v_row.state<>'active' then raise exception 'APPLICATION_CLOSED'; end if;
   if nullif(payload->>'expected_version','')::integer is distinct from v_row.version then raise exception 'APPLICATION_STALE_WRITE: Refresh before reassigning.'; end if;
   if v_reason is null or v_group is null or v_group=v_row.group_id then raise exception 'APPLICATION_TRANSFER_INVALID: Choose another group and enter a reason.'; end if;
@@ -93,10 +136,32 @@ begin
   perform set_config('app.action','application:reassign',true);
   update public.candidate_application_assignments set ended_at=now() where application_id=v_id and ended_at is null;
   insert into public.candidate_application_assignments(application_id,group_id,from_group_id,actor_id,reason) values(v_id,v_group,v_row.group_id,auth.uid(),v_reason);
-  update public.candidate_applications set group_id=v_group,version=version+1,updated_at=now() where application_id=v_id;
+  update public.candidate_applications set group_id=v_group,sourcing_type=coalesce(p_sourcing_type,v_row.sourcing_type),version=version+1,updated_at=now() where application_id=v_id;
   update public.candidates set group_id=case when (select count(*) from public.candidate_applications where candidate_id=v_row.candidate_id)=1 then v_group else null end,doc_group_id=null,updated_at=now() where candidate_id=v_row.candidate_id;
   return jsonb_build_object('ok',true,'id',v_row.candidate_id,'application_id',v_id,'version',v_row.version+1);
 end $$;
+
+create or replace function public.app_transfer_candidate_application_v1(payload jsonb) returns jsonb
+language sql security definer set search_path='' as $$
+  select app_private.transfer_candidate_application(payload,null)
+$$;
+
+create or replace function app_private.edit_candidate_application(payload jsonb) returns jsonb
+language plpgsql security definer set search_path='' as $$
+begin
+  if nullif(payload->>'candidate_id','') is null or nullif(payload->>'application_id','') is null then
+    raise exception 'APPLICATION_SELECTION_REQUIRED';
+  end if;
+  if payload ? 'sourcing_type' and not coalesce(payload->>'sourcing_type' in ('passive','active'),false) then
+    raise exception 'APPLICATION_SOURCING_TYPE_REQUIRED';
+  end if;
+  if payload ? 'group_id' then
+    return app_private.transfer_candidate_application(payload,payload->>'sourcing_type');
+  end if;
+  return app_private.set_application_sourcing_v1(payload);
+end $$;
+revoke all on function app_private.transfer_candidate_application(jsonb,text),app_private.edit_candidate_application(jsonb) from public,anon,authenticated;
+grant execute on function app_private.edit_candidate_application(jsonb) to authenticated;
 
 create or replace function public.app_add_candidate_note_v1(payload jsonb) returns jsonb language plpgsql security definer set search_path=public,app_private as $$
 declare v_id uuid;
