@@ -33,7 +33,7 @@ Design does not authorize messages, meetings or database writes. External behavi
 
 ## Overlay and responsive behavior
 
-Reuse focus-managed Drawer. Stage-update modal appears above it and returns focus appropriately. Preserve record URL/group context. On phones wrap header actions, keep primary action reachable, and constrain only genuinely wide journey content to internal scrolling.
+Reuse focus-managed Drawer. Stage-update modal appears above it and returns focus appropriately. Preserve record URL/group context. On phones wrap header actions and keep the primary action reachable. Below 768px, show seven status-colored stage icons in one horizontal row without visible text labels. Size the markers and completion checks to the available rail width, and center the connecting line behind the markers. Keep stage names and states available to assistive technology. At 768px and above, show the full row with icons, labels and connectors.
 
 Inspect long bilingual names, absent contacts, Pending/failed/completed cases, viewer/writer roles, long history and nested controls. [Candidate/pipeline node](../maps/system/pipeline.md) identifies owners and focused checks; profile spacing does not require setup/deployment reading.
 

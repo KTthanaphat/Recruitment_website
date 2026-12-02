@@ -236,3 +236,47 @@ test("failed candidate deletion keeps the profile and prevents repeated submissi
  await expect(page.getByRole("heading", { name: "Candidate profile", exact: true })).toBeVisible();
  await expect(page.getByRole("button", { name: "Delete candidate", exact: true })).toBeVisible();
 });
+
+test("Candidate Journey scales seven marked stages and their connecting line in narrow windows", async ({ page }) => {
+  await installMockSupabase(page);
+  await page.setViewportSize({ width: 600, height: 820 });
+  await page.goto("/candidates?lang=th&detailType=candidate&detailId=C-HR");
+  const rail = page.getByRole("list", { name: "เส้นทาง Pipeline ผู้สมัคร" });
+  const stages = rail.getByRole("listitem");
+  await expect(stages).toHaveCount(7);
+  const markerWidths: number[] = [];
+  for (const width of [600, 360]) {
+    await page.setViewportSize({ width, height: 820 });
+    await expect(stages.locator("p:visible")).toHaveCount(0);
+    await expect(stages.locator(":scope > span > svg:visible")).toHaveCount(7);
+    await expect(stages.first().locator("svg:visible")).toHaveCount(2);
+    const connectors = stages.locator("[data-stage-connector]:visible");
+    await expect(connectors).toHaveCount(6);
+    await expect(stages.first()).toHaveAttribute("aria-label", /คัดกรองเรซูเม่/);
+    const markers = stages.locator(":scope > span:not([data-stage-connector])");
+    const dots = await markers.evaluateAll(elements => elements.map(element => {
+      const rect = element.getBoundingClientRect();
+      return { x: rect.x, y: rect.y, width: rect.width, height: rect.height, color: getComputedStyle(element).backgroundColor };
+    }));
+    expect(dots).toHaveLength(7);
+    markerWidths.push(dots[0].width);
+    const line = await connectors.first().boundingBox();
+    expect(line).not.toBeNull();
+    expect(line!.y + line!.height / 2).toBeCloseTo(dots[0].y + dots[0].height / 2, 0);
+    expect(line!.x).toBeCloseTo(dots[0].x + dots[0].width / 2, 0);
+    expect(line!.x + line!.width).toBeCloseTo(dots[1].x + dots[1].width / 2, 0);
+    expect(new Set(dots.map(dot => dot.color)).size).toBeGreaterThan(1);
+    for (const [index, dot] of dots.entries()) {
+      expect(dot.width).toBeGreaterThan(16);
+      expect(dot.height).toBeCloseTo(dot.width, 0);
+      expect(dot.y).toBeCloseTo(dots[0].y, 0);
+      if (index > 0) expect(dot.x).toBeGreaterThan(dots[index - 1].x + dot.width);
+    }
+    expect(await rail.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+  }
+  expect(markerWidths[0]).toBeGreaterThan(markerWidths[1]);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(stages.locator("p:visible")).toHaveCount(7);
+  await expect(stages.locator("[data-stage-connector]:visible")).toHaveCount(6);
+  await expect(stages.first().locator("svg:visible").first()).toBeVisible();
+});

@@ -13,7 +13,7 @@ Dashboard Stage Bottleneck detail entry: [report loader](../../../src/lib/dashbo
 - Owner/search: [RecruitmentWorkspace.tsx](../../../src/components/RecruitmentWorkspace.tsx), `ui/Drawer.tsx`, `ui/Operations.tsx`, `ui/StageRail.tsx`.
 - Related symbols: URL detail state; action popup, profile copy, disclosure/timeline surfaces.
 - Entry: `/requisitions`, `/candidates`, `/offers`.
-- Existing check/search: [wave-4.spec.ts](../../../tests/e2e/wave-4.spec.ts), [pipeline-actions.spec.ts](../../../tests/e2e/pipeline-actions.spec.ts).
+- Existing check/search: [wave-4.spec.ts](../../../tests/e2e/wave-4.spec.ts), [pipeline-actions.spec.ts](../../../tests/e2e/pipeline-actions.spec.ts), [narrow Journey layout](../../../tests/e2e/candidate-profile-redesign.spec.ts).
 
 ### F22: Candidate Pipeline board/record register
 

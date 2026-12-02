@@ -27,6 +27,7 @@ type StageRailProps = {
 };
 
 export function StageRail({ logs, currentStage, currentResult, compact = false, label, language = "en", ariaLabel, showSummary = compact, variant = "default", showStageIcons = false, bareStageIcons = false, showConnectors = true }: StageRailProps) {
+  const workspace = variant === "candidate-workspace";
   const currentPendingStage = logs?.find((log) => log.result === null)?.recruitment_process;
   const activeStage = currentStage && currentStage !== "No activity" ? currentStage : undefined;
   const activeIndex = activeStage ? PIPELINE_JOURNEY_STAGES.indexOf(activeStage) : -1;
@@ -53,7 +54,7 @@ export function StageRail({ logs, currentStage, currentResult, compact = false, 
       {label ? <h4 className={compact ? "text-xs font-semibold text-navy" : "mb-4 font-semibold text-navy"}>{label}</h4> : null}
       <ol
         aria-label={ariaLabel ?? label ?? translate(language, "candidatePipelineJourney")}
-        className={compact ? `relative z-0 grid ${showStageIcons ? "h-8 w-44" : "h-4 w-36"} max-w-full items-center` : `relative z-0 grid gap-4 md:grid-cols-7 md:gap-2 md:justify-items-center ${variant === "candidate-workspace" ? "min-w-0" : "min-w-[44rem]"}`}
+        className={compact ? `relative z-0 grid ${showStageIcons ? "h-8 w-44" : "h-4 w-36"} max-w-full items-center` : `relative z-0 grid md:grid-cols-7 md:gap-2 md:justify-items-center ${workspace ? "min-w-0 grid-cols-7 justify-items-center max-md:[container-type:inline-size]" : "min-w-[44rem] gap-4"}`}
         style={compact ? { gridTemplateColumns: `repeat(${stageItems.length}, minmax(0, 1fr))` } : undefined}
       >
         {compact && showConnectors ? (
@@ -97,19 +98,19 @@ export function StageRail({ logs, currentStage, currentResult, compact = false, 
             <li
               key={stage}
               aria-label={variant === "candidate-workspace" ? `${pipelineDisplayLabel(stage, language)}: ${stageStateLabel(language, state)}` : undefined}
-              className="relative z-[1] grid grid-cols-[1.5rem_minmax(0,1fr)] items-start gap-3 md:flex md:w-full md:flex-col md:items-center md:text-center"
+              className={`relative z-[1] grid items-start gap-3 md:flex md:w-full md:flex-col md:items-center md:text-center ${workspace ? "w-full justify-items-center" : "grid-cols-[1.5rem_minmax(0,1fr)]"}`}
             >
               {index < PIPELINE_JOURNEY_STAGES.length - 1 ? (
                 <>
-                  <span data-stage-connector={`${stage}->${stageItems[index + 1]?.stage}`} data-stage-connector-state={stageConnectorState(state, nextState)} className={`absolute left-3 top-6 h-[calc(100%+1rem)] w-1 rounded-full md:hidden ${stageConnectorClass(state, nextState)}`} aria-hidden="true" />
-                  <span data-stage-connector={`${stage}->${stageItems[index + 1]?.stage}`} data-stage-connector-state={stageConnectorState(state, nextState)} className={`absolute z-0 hidden h-1 rounded-full md:block ${variant === "candidate-workspace" ? "left-[calc(50%+1.5rem)] right-[calc(-50%+1.5rem)] top-6" : "left-[calc(50%+0.75rem)] right-[calc(-50%+0.75rem)] top-3"} ${stageConnectorClass(state, nextState)}`} aria-hidden="true" />
+                  {!workspace ? <span data-stage-connector={`${stage}->${stageItems[index + 1]?.stage}`} data-stage-connector-state={stageConnectorState(state, nextState)} className={`absolute left-3 top-6 h-[calc(100%+1rem)] w-1 rounded-full md:hidden ${stageConnectorClass(state, nextState)}`} aria-hidden="true" /> : null}
+                  <span data-stage-connector={`${stage}->${stageItems[index + 1]?.stage}`} data-stage-connector-state={stageConnectorState(state, nextState)} className={`absolute z-0 h-1 rounded-full ${workspace ? "left-1/2 -right-1/2 top-1/2 -translate-y-1/2 md:left-[calc(50%+1.5rem)] md:right-[calc(-50%+1.5rem)] md:top-6 md:translate-y-0" : "hidden left-[calc(50%+0.75rem)] right-[calc(-50%+0.75rem)] top-3 md:block"} ${stageConnectorClass(state, nextState)}`} aria-hidden="true" />
                 </>
               ) : null}
-              <span className={`relative z-[1] grid shrink-0 place-items-center rounded-full ring-4 md:mx-auto ${variant === "candidate-workspace" ? "size-12" : (isCurrent ? "size-8" : "size-6")} ${stageDotClass(state, isCurrent, variant === "candidate-workspace")}`}>
-                <StageIcon stage={stage} state={state} current={isCurrent} workspace={variant === "candidate-workspace"} />
-                {variant === "candidate-workspace" && state === "passed" ? <span className="absolute -bottom-1 -right-1 grid size-5 place-items-center rounded-full bg-[#16A34A] text-white ring-2 ring-white" aria-hidden="true"><Check size={12} strokeWidth={3} /></span> : null}
+              <span className={`relative z-[1] grid shrink-0 place-items-center rounded-full md:mx-auto ${workspace ? "size-[clamp(1rem,9cqi,2.5rem)] ring-2 max-md:shadow-none max-md:[&>svg]:size-[55%] md:size-12 md:ring-4" : (isCurrent ? "size-8 ring-4" : "size-6 ring-4")} ${stageDotClass(state, isCurrent, variant === "candidate-workspace")}`}>
+                <StageIcon stage={stage} state={state} current={isCurrent} workspace={workspace} />
+                {variant === "candidate-workspace" && state === "passed" ? <span className="absolute -bottom-0.5 -right-0.5 grid size-[clamp(.5rem,3cqi,.875rem)] place-items-center rounded-full bg-[#16A34A] text-white ring-1 ring-white md:-bottom-1 md:-right-1 md:size-5 md:ring-2" aria-hidden="true"><Check className="size-3/4 md:size-3" strokeWidth={3} /></span> : null}
               </span>
-              <div className="min-w-0 md:mt-2 md:flex md:flex-col md:items-center md:justify-start">
+              <div className={`min-w-0 md:mt-2 md:flex md:flex-col md:items-center md:justify-start ${workspace ? "hidden" : ""}`}>
                 <p className="text-xs font-semibold leading-tight text-navy">{pipelineDisplayLabel(stage, language)}</p>
                 {variant !== "candidate-workspace" ? <p className="mt-1 text-xs font-medium text-slate">{stageStateLabel(language, state)}</p> : null}
               </div>
