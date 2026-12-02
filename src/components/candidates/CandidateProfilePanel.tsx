@@ -1,5 +1,7 @@
 "use client";
 
+import { ApplicationSourcingField, applicationSourcingLabel, isApplicationSourcingType } from "@/components/candidates/ApplicationSourcingField";
+import { translate } from "@/lib/i18n/dictionary";
 import { RetryIconButton } from "@/components/ui/RetryIconButton";
 import { LoadingSkeleton, SkeletonBlock } from "@/components/ui/LoadingSkeleton";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode, type KeyboardEvent } from "react";
@@ -10,30 +12,46 @@ import { InlineDataQualityIssues } from "@/components/ui/Workflow";
 import { scheduleRecruitmentRead } from "@/lib/recruitment-read-scheduler";
 import { loadCachedScopedDetail } from "@/lib/scoped-detail-cache";
 import { deriveDataQualityIssues, type DataQualityIssue } from "@/lib/operations";
+import { CommandSelector } from "@/components/ui/CommandSelector";
+import { Field } from "@/components/ui/Field";
+import { Modal } from "@/components/ui/Modal";
+import { secretErrorMessage } from "@/components/requisitions/SecretClassification";
 import { Button } from "@/components/ui/Button";
 import { formatDate, formatDateTime, formatRecruitmentId } from "@/lib/format";
 import { processLabel } from "@/lib/constants";
 import { compareApplicationLogs } from "@/lib/application-stage-order";
 import { candidateCanUseGroup, canManageApplicationGroup, profileCapabilities } from "@/lib/applications";
 import { fetchApplicationDestinations, type ApplicationDestination } from "@/lib/application-destinations";
-import type { DashboardData, Language } from "@/types/recruitment";
+import type { ApplicationSourcingType, DashboardData, Language } from "@/types/recruitment";
 
 const ApplicationDetailsContext = createContext<ReactNode>(null);
 const ApplicationDetailsActionContext = createContext<ReactNode>(null);
 export function CandidateApplicationDetailsExtras() { return useContext(ApplicationDetailsContext); }
 export function CandidateApplicationDetailsAction() { return useContext(ApplicationDetailsActionContext); }
 
-export function CandidateProfilePanel({candidateId, applicationId, data, language, client, accessScope, onSelect, onEdit, onAction, applicationLoading=false, applicationError=null, profilePending=false, onApplicationRetry, children}: {
+export function CandidateProfilePanel({candidateId, applicationId, data, language, client, accessScope, onSelect, onEdit, onAction, onSaveApplication, applicationLoading=false, applicationError=null, profilePending=false, onApplicationRetry, children}: {
   candidateId:string; applicationId:string|null; data:DashboardData; language:Language;
   applicationLoading?:boolean; applicationError?:string|null; profilePending?:boolean; onApplicationRetry?:()=>void;
   client:SupabaseClient|null; accessScope:string;
-  onSelect:(id:string)=>void; onEdit:()=>void; onAction:(rpc:string,payload:Record<string,unknown>,summary:string)=>void; children?:ReactNode;
+  onSelect:(id:string)=>void; onEdit:()=>void; onAction:(rpc:string,payload:Record<string,unknown>,summary:string)=>void; onSaveApplication:(payload:Record<string,unknown>)=>Promise<void>; children?:ReactNode;
 }) {
   const currentNote=data.candidate_notes?.find(row=>row.candidate_id===candidateId);
-  const [intent,setIntent]=useState<"add"|"transfer"|null>(null);
+  const [intent,setIntent]=useState<"add"|"edit"|null>(null);
   const [group,setGroup]=useState("");
+  const [editVersion, setEditVersion] = useState<number | null>(null);
+  const [sourcingDraft, setSourcingDraft] = useState<ApplicationSourcingType | "">("");
+  const [reviewing, setReviewing] = useState(false);
+  const [editError, setEditError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const saveLock = useRef(false);
+  const stepFocus = useRef<HTMLHeadingElement>(null);
+  const editTrigger = useRef<HTMLButtonElement>(null);
+  const restoreEditFocus = useRef(false);
+  const [sourcingError, setSourcingError] = useState(false);
   const [reason,setReason]=useState("");
   const [destinationSearch,setDestinationSearch]=useState("");
+  const [editGroupName, setEditGroupName] = useState("");
+  const destinationRequest = useRef(0);
   const [destinationRows,setDestinationRows]=useState<ApplicationDestination[]>([]);
   const [destinationCursor,setDestinationCursor]=useState<string|null>(null);
   const [destinationHasMore,setDestinationHasMore]=useState(false);
@@ -41,13 +59,22 @@ export function CandidateProfilePanel({candidateId, applicationId, data, languag
   const [destinationError,setDestinationError]=useState(false);
   const [destinationRetry,setDestinationRetry]=useState(0);
   const tabs=useRef<Array<HTMLButtonElement|null>>([]);
-  useEffect(()=>{setIntent(null);setGroup("");setReason("");setDestinationSearch("");},[applicationId,candidateId,profilePending]);
+  useEffect(()=>{setIntent(null);setGroup("");setReason("");setDestinationSearch("");setEditVersion(null);setSourcingError(false);setReviewing(false);setEditError("");},[applicationId,candidateId,accessScope]);
+  useEffect(() => { if (intent === "edit") stepFocus.current?.focus(); }, [intent, reviewing]);
+  useEffect(() => {
+    if (intent !== "edit" && !applicationLoading && restoreEditFocus.current) {
+      restoreEditFocus.current = false;
+      editTrigger.current?.focus();
+    }
+  }, [intent, applicationLoading]);
+  const needsDestinations = intent === "add" || (intent === "edit" && data.candidate_applications?.some(row => row.application_id === applicationId && row.state === "active"));
   useEffect(()=>{
-    if(!intent||!client||!accessScope){setDestinationRows([]);setDestinationCursor(null);setDestinationHasMore(false);setDestinationLoading(false);return;}
+    destinationRequest.current++;
+    if(!needsDestinations||!client||!accessScope){setDestinationRows([]);setDestinationCursor(null);setDestinationHasMore(false);setDestinationLoading(false);return;}
     let cancelled=false;setDestinationRows([]);setDestinationCursor(null);setDestinationHasMore(false);setDestinationLoading(true);setDestinationError(false);
     const timer=setTimeout(()=>{fetchApplicationDestinations(client,{search:destinationSearch,limit:50}).then(page=>{if(!cancelled){setDestinationRows(page.items);setDestinationCursor(page.next_cursor?.group_id??null);setDestinationHasMore(page.has_more);}}).catch(()=>{if(!cancelled){setDestinationRows([]);setDestinationError(true);}}).finally(()=>{if(!cancelled)setDestinationLoading(false);});},300);
     return()=>{cancelled=true;clearTimeout(timer);};
-  },[accessScope,client,destinationRetry,destinationSearch,intent]);
+  },[accessScope,client,destinationRetry,destinationSearch,needsDestinations]);
   const t=(en:string,th:string)=>language==="th"?th:en;
   const candidate=data.candidates.find(row=>row.candidate_id===candidateId);
   const masked=data.masked_candidate_pool?.find(row=>row.candidate_id===candidateId);
@@ -76,14 +103,15 @@ export function CandidateProfilePanel({candidateId, applicationId, data, languag
   const selected=applications.find(row=>row.application_id===applicationId);
   const selectedLogs=selected?data.recruitment_logs.filter(row=>row.application_id===selected.application_id&&!row.superseded_at).sort((a,b)=>compareApplicationLogs(b,a)):[];
   const currentLog=selectedLogs[0];
-  const canTransfer=Boolean(selected?.state==="active"&&canManageApplicationGroup(data,selected.group_id));
-  const destinations=destinationRows.filter(row=>(intent!=="transfer"||row.group_id!==selected?.group_id)&&candidateCanUseGroup(data,candidateId,row.group_id,intent==="transfer"?selected?.application_id:undefined));
+  const canEditSourcing = Boolean(selected && canManageApplicationGroup(data, selected.group_id));
+  const canTransfer = canEditSourcing && selected?.state === "active";
+  const destinations=destinationRows.filter(row=>(intent!=="edit"||row.group_id!==selected?.group_id)&&candidateCanUseGroup(data,candidateId,row.group_id,intent==="edit"?selected?.application_id:undefined));
   const profileWarnings = deriveDataQualityIssues(data).filter((issue,index,all)=>issue.entityId===candidateId&&issue.workspaceCode==="duplicateCandidate"&&all.findIndex(other=>other.id===issue.id)===index);
   if(!profileWarnings.length&&contactDuplicates.key===duplicateKey&&contactDuplicates.fields){
     const warning:DataQualityIssue={id:"duplicate-contact:"+candidateId,severity:"warning",entity:"candidate",entityId:candidateId,title:"Possible duplicate candidate",detail:"Another readable record has the same contact details.",workspaceCode:"duplicateCandidate",workspaceParams:{fields:contactDuplicates.fields}};
     profileWarnings.push(warning);
   }
-  const groupName=(id:string)=>data.position_groups.find(row=>row.group_id===id)?.group_position??data.application_destinations?.find(row=>row.group_id===id)?.group_position??formatRecruitmentId(id);
+  const groupName=(id:string)=>data.position_groups.find(row=>row.group_id===id)?.group_position??data.application_destinations?.find(row=>row.group_id===id)?.group_position??destinationRows.find(row=>row.group_id===id)?.group_position??formatRecruitmentId(id);
   const fields = [
     {label:t("Candidate name","ชื่อผู้สมัคร"),value:candidate.name,icon:<UserRound size={18}/>},
     {label:t("Nickname","ชื่อเล่น"),value:candidate.nickname,icon:<UserRound size={18}/>},
@@ -105,16 +133,137 @@ export function CandidateProfilePanel({candidateId, applicationId, data, languag
     else return;
     event.preventDefault();tabs.current[next]?.focus();onSelect(applications[next].application_id);
   }
-  const applicationForm = intent ? (<form className="mt-4 grid gap-3 rounded-lg border border-[#C9D5E6] p-4" onSubmit={event=>{event.preventDefault();const destination=groupName(group);onAction(intent==="add"?"app_create_candidate_application_v1":"app_transfer_candidate_application_v1",{candidate_id:candidateId,group_id:group,...(intent==="transfer"&&selected?{application_id:selected.application_id,expected_version:selected.version,reason}:{})},intent==="transfer"?`${t("Reassign application","เปลี่ยนกลุ่มใบสมัคร")}: ${groupName(selected!.group_id)} → ${destination}; ${processLabel(currentLog?.recruitment_process??"Phone Screen",language)}; ${reason}`:`${t("Add application","เพิ่มใบสมัคร")}: ${destination}`);}}>
-        <h4 className="font-semibold text-navy">{intent==="transfer"?t("Review reassignment","ตรวจสอบการเปลี่ยนกลุ่ม"):t("Add application","เพิ่มใบสมัคร")}</h4>
-        {intent==="transfer"?<p className="text-sm text-slate">{groupName(selected!.group_id)} · {processLabel(currentLog?.recruitment_process??"Phone Screen",language)} · {currentLog?.result===null?t("Pending work is preserved","คงงานที่รอดำเนินการ"):t("Completed results and history are preserved","คงผลและประวัติเดิม")}</p>:null}
+  const sourcingErrorMessage = sourcingError
+    ? <p role="alert" className="text-sm text-danger">{translate(language, "applicationSourcingRequired")}</p>
+    : null;
+  const destinationFeedback = <>
+    {destinationLoading?<LoadingSkeleton variant="lookup" label={<>{t("Loading groups","กำลังโหลดกลุ่ม")}</>}  />:null}{destinationError?<span role="alert" className="text-danger">{t("Could not load groups","โหลดกลุ่มไม่สำเร็จ")} <RetryIconButton title={`${language === "th" ? "ลองโหลดข้อมูลอีกครั้ง" : "Retry loading"}: Candidate Profile Panel`} type="button" onClick={()=>setDestinationRetry(value=>value+1)}>{t("Retry","ลองอีกครั้ง")}</RetryIconButton></span>:null}{destinationHasMore?<button type="button" disabled={destinationLoading} onClick={async()=>{if(!client||!destinationCursor||destinationLoading)return;const request=destinationRequest.current;setDestinationLoading(true);setDestinationError(false);try{const page=await fetchApplicationDestinations(client,{search:destinationSearch,afterGroupId:destinationCursor,limit:50});if(request!==destinationRequest.current)return;setDestinationRows(rows=>[...rows,...page.items.filter(item=>!rows.some(row=>row.group_id===item.group_id))]);setDestinationCursor(page.next_cursor?.group_id??null);setDestinationHasMore(page.has_more);}catch{if(request===destinationRequest.current)setDestinationError(true);}finally{if(request===destinationRequest.current)setDestinationLoading(false);}}}>{t("Load more","โหลดเพิ่ม")}</button>:null}
+  </>;
+  const groupFields = intent === "add" ? <>
       <label className="grid gap-1 text-sm text-slate">{t("Search destination groups","ค้นหากลุ่มปลายทาง")}<input aria-label={t("Search destination groups","ค้นหากลุ่มปลายทาง")} value={destinationSearch} onChange={event=>setDestinationSearch(event.target.value)} placeholder={t("Search ID or position","ค้นหารหัสหรือชื่อตำแหน่ง")} className="min-h-11 max-w-full rounded-md border border-[#C9D5E6] bg-white p-2 text-sm text-navy"/></label>
-      <label className="grid gap-1 text-sm text-slate">{t("Destination group","กลุ่มปลายทาง")}<select aria-label={t("Destination group","กลุ่มปลายทาง")} required value={group} onChange={event=>setGroup(event.target.value)} className="min-h-11 max-w-full rounded-md border border-[#C9D5E6] bg-white p-2 text-sm text-navy"><option value="">{t("Select group","เลือกกลุ่ม")}</option>{group&&!destinations.some(row=>row.group_id===group)?<option value={group}>{groupName(group)} · {formatRecruitmentId(group)}</option>:null}{destinations.map(row=><option key={row.group_id} value={row.group_id}>{`${row.group_position} · ${formatRecruitmentId(row.group_id)}${row.sites.length?` · ${row.sites.join(", ")}`:""}`}</option>)}</select></label>
-      {destinationLoading?<LoadingSkeleton variant="lookup" label={<>{t("Loading groups","กำลังโหลดกลุ่ม")}</>}  />:null}{destinationError?<span role="alert" className="text-danger">{t("Could not load groups","โหลดกลุ่มไม่สำเร็จ")} <RetryIconButton title={`${language === "th" ? "ลองโหลดข้อมูลอีกครั้ง" : "Retry loading"}: Candidate Profile Panel`} type="button" onClick={()=>setDestinationRetry(value=>value+1)}>{t("Retry","ลองอีกครั้ง")}</RetryIconButton></span>:null}{destinationHasMore?<button type="button" disabled={destinationLoading} onClick={async()=>{if(!client||!destinationCursor||destinationLoading)return;setDestinationLoading(true);setDestinationError(false);try{const page=await fetchApplicationDestinations(client,{search:destinationSearch,afterGroupId:destinationCursor,limit:50});setDestinationRows(rows=>[...rows,...page.items.filter(item=>!rows.some(row=>row.group_id===item.group_id))]);setDestinationCursor(page.next_cursor?.group_id??null);setDestinationHasMore(page.has_more);}catch{setDestinationError(true);}finally{setDestinationLoading(false);}}}>{t("Load more","โหลดเพิ่ม")}</button>:null}
-        {!destinations.length?<p className="text-sm text-slate">{t("No eligible destination groups.","ไม่มีกลุ่มปลายทางที่เข้าเงื่อนไข")}</p>:null}
-        {intent==="transfer"?<label className="grid gap-1 text-sm text-slate">{t("Reason","เหตุผล")}<textarea required value={reason} onChange={event=>setReason(event.target.value)} className="rounded-md border border-[#C9D5E6] p-2 text-sm text-navy"/></label>:null}
-        <div className="flex flex-wrap gap-2"><Button type="submit" disabled={!group||intent==="transfer"&&!reason.trim()}>{t("Review application","ตรวจสอบใบสมัคร")}</Button><Button type="button" variant="secondary" onClick={()=>setIntent(null)}>{t("Cancel","ยกเลิก")}</Button></div>
-      </form>) : null;
+      <div className="grid items-start gap-3 sm:grid-cols-2">
+      <label className="grid gap-1 text-sm text-slate">{t("Destination group","กลุ่มปลายทาง")}<select aria-label={t("Destination group","กลุ่มปลายทาง")} required value={group} onChange={event=>{setGroup(event.target.value);setEditError("");}} className="min-h-11 max-w-full rounded-md border border-[#C9D5E6] bg-white p-2 text-sm text-navy"><option value="">{t("Select group","เลือกกลุ่ม")}</option>{group && !destinations.some(row => row.group_id === group) ? <option value={group}>{groupName(group)} · {formatRecruitmentId(group)}</option>:null}{destinations.map(row=><option key={row.group_id} value={row.group_id}>{`${row.group_position} · ${formatRecruitmentId(row.group_id)}${row.sites.length?` · ${row.sites.join(", ")}`:""}`}</option>)}</select></label>
+        <ApplicationSourcingField language={language} />
+      </div>
+      {destinationFeedback}
+  </> : null;
+  const applicationForm = intent === "add" ? (
+    <form className="mt-4 grid gap-3 rounded-lg border border-[#C9D5E6] p-4" onSubmit={event => {
+      event.preventDefault();
+      const sourcingType = new FormData(event.currentTarget).get("sourcing_type");
+      if (!isApplicationSourcingType(sourcingType)) {
+        setSourcingError(true);
+        return;
+      }
+      setSourcingError(false);
+      onAction("app_create_candidate_application_v1", { candidate_id: candidateId, group_id: group, sourcing_type: sourcingType },
+        t("Add application", "เพิ่มใบสมัคร") + " · " + groupName(group));
+    }}>
+      <h4 className="font-semibold text-navy">{t("Add application", "เพิ่มใบสมัคร")}</h4>
+      {groupFields}
+      {!destinationLoading && !destinationError && !destinations.length ? <p className="text-sm text-slate">{t("No eligible destination groups.", "ไม่มีกลุ่มปลายทางที่เข้าเงื่อนไข")}</p> : null}
+      {sourcingErrorMessage}
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" disabled={!group}>{t("Review application", "ตรวจสอบใบสมัคร")}</Button>
+        <Button type="button" variant="secondary" onClick={() => setIntent(null)}>{t("Cancel", "ยกเลิก")}</Button>
+      </div>
+    </form>
+  ) : null;
+
+  const editLabel = t("Edit application", "แก้ไขใบสมัคร");
+  const destinationLabel = t("Destination group", "กลุ่มปลายทาง");
+  const currentGroupLabel = selected ? groupName(selected.group_id) + " · " + formatRecruitmentId(selected.group_id) : "";
+  const groupsById = new Map(destinations.map(row => [row.group_id, row]));
+  const editDestinationOptions = Array.from(groupsById.values(), row => ({
+    value: row.group_id,
+    label: [row.group_position, formatRecruitmentId(row.group_id), row.sites.join(", ")].filter(Boolean).join(" · ")
+  }));
+  const destinationQuery = destinationSearch.trim().toLocaleLowerCase();
+  if (selected && (currentGroupLabel + " " + selected.group_id).toLocaleLowerCase().includes(destinationQuery)) {
+    editDestinationOptions.unshift({ value: selected.group_id, label: currentGroupLabel });
+  }
+  if (!destinationQuery && selected && group !== selected.group_id && !editDestinationOptions.some(option => option.value === group)) {
+    editDestinationOptions.push({ value: group, label: editGroupName + " · " + formatRecruitmentId(group) });
+  }
+  const editDestination = <Field label={destinationLabel}>
+    <CommandSelector ariaLabel={destinationLabel} value={group}
+      emptyLabel={group === selected?.group_id ? currentGroupLabel : editGroupName + " · " + formatRecruitmentId(group)}
+      emptyOptionsLabel={destinationLoading ? t("Loading groups…", "กำลังโหลดกลุ่ม…") : t("No matching groups", "ไม่พบกลุ่มที่ตรงกัน")}
+      options={editDestinationOptions}
+      search={{ ariaLabel: t("Search destination groups", "ค้นหากลุ่มปลายทาง"), placeholder: t("Search ID or position", "ค้นหารหัสหรือชื่อตำแหน่ง"), value: destinationSearch, onChange: setDestinationSearch }}
+      menuFooter={destinationError || destinationHasMore ? destinationFeedback : undefined}
+      onValueChange={value => {
+        setEditGroupName(groupName(value));
+        setGroup(value);
+        setDestinationSearch("");
+        setEditError("");
+      }} />
+  </Field>;
+  const groupChanged = Boolean(canTransfer && selected && group && group !== selected.group_id);
+  const sourcingChanged = Boolean(sourcingDraft && sourcingDraft !== selected?.sourcing_type);
+  const stale = selected?.version !== editVersion || editError.includes("APPLICATION_STALE_WRITE");
+  const closeEditor = () => {
+    if (saveLock.current) return;
+    restoreEditFocus.current = true;
+    setIntent(null);
+  };
+  const editor = intent === "edit" && selected && canEditSourcing ? (
+    <Modal open title={editLabel} width="max-w-lg" closeLabel={t("Close", "ปิด")} onClose={closeEditor} closeDisabled={saving}>
+      <form className="grid gap-4" aria-busy={saving} onSubmit={async event => {
+        event.preventDefault();
+        if (stale || saveLock.current || (!groupChanged && !sourcingChanged) || (groupChanged && !reason.trim())) return;
+        if (!reviewing) { setEditError(""); setReviewing(true); return; }
+        saveLock.current = true;
+        setSaving(true);
+        setEditError("");
+        try {
+          await onSaveApplication({
+            candidate_id: candidateId, application_id: selected.application_id, expected_version: editVersion,
+            ...(groupChanged ? { group_id: group, reason: reason.trim() } : {}),
+            ...(sourcingChanged ? { sourcing_type: sourcingDraft } : {})
+          });
+          setIntent(null);
+        } catch (failure) {
+          setEditError(failure instanceof Error ? failure.message : translate(language, "updateDeniedFallback"));
+        } finally {
+          saveLock.current = false;
+          setSaving(false);
+        }
+      }}>
+        <h4 ref={stepFocus} tabIndex={-1} className="text-sm font-semibold text-navy outline-none">
+          {reviewing ? t("Review application changes", "ตรวจสอบการแก้ไขใบสมัคร") : groupName(selected.group_id)}
+        </h4>
+        {reviewing ? <dl className="grid gap-3 text-sm text-navy">
+          {groupChanged ? <>
+            <div><dt className="font-semibold">{t("Application group", "กลุ่มใบสมัคร")}</dt><dd>{groupName(selected.group_id)} → {editGroupName}</dd></div>
+            <div><dt className="font-semibold">{t("Reassignment reason", "เหตุผลที่เปลี่ยนกลุ่ม")}</dt><dd className="whitespace-pre-wrap break-words">{reason.trim()}</dd></div>
+            <div><dt className="font-semibold">{t("Work carried over", "งานที่คงไว้")}</dt><dd>{currentLog ? processLabel(currentLog.recruitment_process, language) + (currentLog.result === null ? " · " + t("Pending", "รอดำเนินการ") : "") : t("No stage recorded", "ยังไม่บันทึกขั้นตอน")}</dd></div>
+          </> : null}
+          {sourcingChanged ? <div><dt className="font-semibold">{translate(language, "applicationSourcingType")}</dt><dd>{applicationSourcingLabel(language, selected.sourcing_type)} → {applicationSourcingLabel(language, sourcingDraft || null)}</dd></div> : null}
+        </dl> : <>
+          {canTransfer ? editDestination : <p className="text-sm text-slate">{t("Application group is read-only for closed applications.", "ใบสมัครที่ปิดแล้วไม่สามารถเปลี่ยนกลุ่มได้")}</p>}
+          {groupChanged ? <label className="grid gap-1 text-sm text-slate">{t("Reassignment reason", "เหตุผลที่เปลี่ยนกลุ่ม")}
+            <textarea required value={reason} onChange={event => setReason(event.target.value)} className="min-h-20 rounded-md border border-[#C9D5E6] p-2 text-navy" />
+          </label> : null}
+          <ApplicationSourcingField language={language} value={sourcingDraft} onChange={setSourcingDraft} />
+        </>}
+        {stale ? <p role="alert" className="text-sm text-danger">{translate(language, "applicationSourcingStale")}</p>
+          : editError ? <p role="alert" className="text-sm text-danger">{editError.includes("APPLICATION_GROUP_ALREADY_USED")
+            ? t("This candidate already has a journey for this group. Choose another group, or return the original journey.", "ผู้สมัครมีเส้นทางใบสมัครสำหรับกลุ่มนี้แล้ว โปรดเลือกกลุ่มอื่น หรือย้ายเส้นทางเดิมกลับมา")
+            : secretErrorMessage(editError, language)}</p> : null}
+        <div className="flex flex-wrap justify-end gap-2 border-t border-[#E4E9F2] pt-3">
+          {stale ? <Button type="button" onClick={() => { closeEditor(); onApplicationRetry?.(); }}>{t("Reload application", "โหลดใบสมัครใหม่")}</Button> : <>
+            <Button type="button" variant="secondary" disabled={saving} onClick={reviewing ? () => { setReviewing(false); setEditError(""); } : closeEditor}>
+              {reviewing ? t("Back to edit", "กลับไปแก้ไข") : t("Cancel", "ยกเลิก")}
+            </Button>
+            <Button type="submit" disabled={saving || (!groupChanged && !sourcingChanged) || (groupChanged && !reason.trim())}>
+              {saving ? t("Saving…", "กำลังบันทึก…") : reviewing ? translate(language, "saveChanges") : t("Review changes", "ตรวจสอบการแก้ไข")}
+            </Button>
+          </>}
+        </div>
+      </form>
+    </Modal>
+  ) : null;
   return <div className="grid min-w-0 gap-5">
     {profileWarnings.length?<div aria-label={t("Profile warnings","คำเตือนข้อมูลผู้สมัคร")}><InlineDataQualityIssues issues={profileWarnings} language={language}/></div>:null}
     <section className="candidate-profile-card" aria-label={t("Candidate profile","ข้อมูลผู้สมัคร")}>
@@ -134,7 +283,7 @@ export function CandidateProfilePanel({candidateId, applicationId, data, languag
     </section>
 
     <section className="min-w-0" aria-label={t("Applications","ใบสมัคร")}>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-3"><h3 className="text-lg font-semibold text-navy">{t("Applications","ใบสมัคร")}</h3>{capabilities.can_add_application&&!profilePending?<Button type="button" variant="secondary" size="icon-sm" className="min-h-11 min-w-11" aria-label={t("Add application","เพิ่มใบสมัคร")} title={t("Add application","เพิ่มใบสมัคร")} icon={<Plus size={20} aria-hidden="true"/>} onClick={()=>{setIntent("add");setGroup("");setReason("");}}/>:null}</div>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3"><h3 className="text-lg font-semibold text-navy">{t("Applications","ใบสมัคร")}</h3>{capabilities.can_add_application&&!profilePending?<Button type="button" variant="secondary" size="icon-sm" className="min-h-11 min-w-11" aria-label={t("Add application","เพิ่มใบสมัคร")} title={t("Add application","เพิ่มใบสมัคร")} icon={<Plus size={20} aria-hidden="true"/>} onClick={()=>{setIntent("add");setGroup("");setReason("");setEditVersion(null);setSourcingError(false);}}/>:null}</div>
       {applications.length?<div role="tablist" aria-label={t("Candidate applications","ใบสมัครของผู้สมัคร")} className="flex max-w-full gap-1 overflow-x-auto relative z-10 -mb-px items-end pb-0">{applications.map((application,index)=><button key={application.application_id} ref={element=>{tabs.current[index]=element;}} type="button" role="tab" id={`application-tab-${application.application_id}`} aria-controls={`application-panel-${application.application_id}`} aria-selected={selected?.application_id===application.application_id} tabIndex={selected?selected.application_id===application.application_id?0:-1:index===0?0:-1} onKeyDown={event=>moveTab(event,index)} onClick={()=>onSelect(application.application_id)} className={`min-h-11 min-w-40 shrink-0 rounded-t-lg border px-3 py-3 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${selected?.application_id===application.application_id?"border-primary border-b-white bg-white text-navy":"border-[#E4E9F2] bg-[#F8FAFD] text-slate"}`}><span className="block max-w-60 whitespace-normal break-words font-semibold">{groupName(application.group_id)}</span><span className="mt-1 block text-xs">{formatRecruitmentId(application.group_id)} · {application.state==="active"?t("Active","ดำเนินการ"):t("Closed","ปิดแล้ว")}</span></button>)}</div>:<p className="py-3 text-sm text-slate">{t("No applications are available. This profile may be unmatched, or its journeys may be outside your access.","ไม่มีใบสมัครที่เปิดดูได้ อาจยังไม่จับคู่หรือใบสมัครอยู่นอกสิทธิ์ของคุณ")}</p>}
       {selected?<div role="tabpanel" id={`application-panel-${selected.application_id}`} aria-labelledby={`application-tab-${selected.application_id}`} className="grid min-w-0 gap-4 rounded-b-xl rounded-tr-xl border border-primary bg-white p-3 sm:p-4">
         {applicationLoading?<CandidateApplicationSkeleton language={language}/>:applicationError?<div role="alert" className="grid gap-3 py-4 text-sm text-slate"><p>{applicationError}</p><RetryIconButton type="button" onClick={onApplicationRetry}>{t("Retry","ลองอีกครั้ง")}</RetryIconButton></div>:<>
@@ -144,18 +293,30 @@ export function CandidateProfilePanel({candidateId, applicationId, data, languag
           </div>
                   <details className="border-t border-[#E4E9F2] pt-3"><summary className="min-h-11 cursor-pointer text-sm font-semibold text-navy">{t("Assignment history","ประวัติการเปลี่ยนกลุ่ม")}</summary>{(data.candidate_application_assignments??[]).filter(row=>row.application_id===selected.application_id).sort((a,b)=>a.started_at.localeCompare(b.started_at)).map(row=><p key={row.assignment_id} className="mt-2 break-words text-sm text-slate">{row.from_group_id?`${formatRecruitmentId(row.from_group_id)} → `:""}{formatRecruitmentId(row.group_id)} · {formatDateTime(row.started_at,language)}{row.reason?` · ${row.reason}`:""}{row.attribution_inferred?` · ${t("Historical attribution inferred","อ้างอิงกลุ่มย้อนหลัง")}`:""}</p>)}</details>
         </>}>
-        <ApplicationDetailsActionContext.Provider value={canTransfer?<Button type="button" size="sm" variant="secondary" onClick={()=>{setIntent("transfer");setGroup("");setReason("");}}>{t("Reassign application","เปลี่ยนกลุ่มใบสมัคร")}</Button>:null}>
+        <ApplicationDetailsActionContext.Provider value={canEditSourcing ? <Button ref={editTrigger} type="button" variant="ghost" size="icon-sm"
+          className="min-h-11 min-w-11 text-primary" icon={<Pencil size={18} aria-hidden="true" />} aria-label={editLabel} title={editLabel}
+          onClick={() => {
+            setIntent("edit");
+            setGroup(selected.group_id);
+            setEditGroupName(groupName(selected.group_id));
+            setReason("");
+            setDestinationSearch("");
+            setEditVersion(selected.version);
+            setSourcingDraft(selected.sourcing_type ?? "");
+            setReviewing(false);
+            setEditError("");
+          }} /> : null}>
           {children}
         </ApplicationDetailsActionContext.Provider>
         </ApplicationDetailsContext.Provider>
         {selectedLogs.map(log=>{const entry=data.candidate_application_assignments?.find(row=>row.assignment_id===log.entry_assignment_id),outcome=data.candidate_application_assignments?.find(row=>row.assignment_id===log.outcome_assignment_id);return entry&&(entry.group_id!==selected.group_id||outcome&&outcome.group_id!==entry.group_id)?<p key={log.log_id} className="text-xs text-slate">{processLabel(log.recruitment_process,language)} · {t("Began in","เริ่มที่")}: {formatRecruitmentId(entry.group_id)}{outcome?` · ${t("Outcome recorded in","บันทึกผลที่")}: ${formatRecruitmentId(outcome.group_id)}`:` · ${t("Pending began before reassignment","เริ่มก่อนเปลี่ยนกลุ่ม")}`}</p>:null;})}
-        {intent==="transfer"?applicationForm:null}
         </>}
 
       </div>:applications.length?<p className="py-4 text-sm text-slate">{t("Select an application tab to view its journey and actions.","เลือกแท็บใบสมัครเพื่อดูเส้นทางและการดำเนินการ")}</p>:null}
 
       {!profilePending&&intent==="add"?applicationForm:null}
     </section>
+    {editor}
   </div>;
 }
 

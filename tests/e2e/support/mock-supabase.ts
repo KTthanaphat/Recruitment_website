@@ -894,10 +894,11 @@ function applyRpcMutation(data: DashboardData, endpoint: string, payload: Record
   if(endpoint === "app_upsert_candidate_profile_v1" || endpoint === "app_upsert_candidate_profile_v2") {
     const id=payload.mode==="change"?String(payload.candidate_id):"CAN-NEW-"+(data.candidates.length+1);
     const existing=data.candidates.find(candidate=>candidate.candidate_id===id);
-    const row={...(existing??candidate(id,String(payload.name),"","Others","2026-07-24")),...payload,created_by:existing?.created_by??data.profile?.id,responsible_recruiter_id:existing?.responsible_recruiter_id??data.profile?.id,home_site:existing?.home_site??(data.profile?.role==="site_recruiter"?data.profile.site:null),candidate_id:id,group_id:existing?.group_id??null,doc_group_id:null,created_at:existing?.created_at??fixtureNow.toISOString(),updated_at:fixtureNow.toISOString()} as DashboardData["candidates"][number];
+    const { sourcing_type, ...profilePayload } = payload;
+    const row={...(existing??candidate(id,String(payload.name),"","Others","2026-07-24")),...profilePayload,created_by:existing?.created_by??data.profile?.id,responsible_recruiter_id:existing?.responsible_recruiter_id??data.profile?.id,home_site:existing?.home_site??(data.profile?.role==="site_recruiter"?data.profile.site:null),candidate_id:id,group_id:existing?.group_id??null,doc_group_id:null,created_at:existing?.created_at??fixtureNow.toISOString(),updated_at:fixtureNow.toISOString()} as DashboardData["candidates"][number];
     if(existing) Object.assign(existing,row); else data.candidates.push(row);
     if(Object.prototype.hasOwnProperty.call(payload,"note")) applyRpcMutation(data,"app_upsert_candidate_note_v2",{candidate_id:id,body:payload.note});
-    if(payload.group_id) applyRpcMutation(data,"app_create_candidate_application_v1",{candidate_id:id,group_id:payload.group_id});
+    if (payload.group_id && payload.mode !== "change") applyRpcMutation(data, "app_create_candidate_application_v1", { candidate_id: id, group_id: payload.group_id, sourcing_type });
   }
   if(endpoint === "app_upsert_candidate_note_v2") {
     const index=data.candidate_notes?.findIndex(note=>note.candidate_id===payload.candidate_id)??-1;
@@ -908,16 +909,27 @@ function applyRpcMutation(data: DashboardData, endpoint: string, payload: Record
   }
   if(endpoint === "app_create_candidate_application_v1") {
     const id="00000000-0000-4000-8000-"+String((data.candidate_applications?.length??0)+1).padStart(12,"0");
-    data.candidate_applications?.push({application_id:id,candidate_id:String(payload.candidate_id),group_id:String(payload.group_id),state:"active",closure_reason:null,closed_at:null,created_by:data.profile?.id??null,version:1,created_at:fixtureNow.toISOString(),updated_at:fixtureNow.toISOString()});
+    const sourcingType = payload.sourcing_type === "passive" || payload.sourcing_type === "active" ? payload.sourcing_type : null;
+    data.candidate_applications?.push({application_id:id,candidate_id:String(payload.candidate_id),group_id:String(payload.group_id),sourcing_type:sourcingType,state:"active",closure_reason:null,closed_at:null,created_by:data.profile?.id??null,version:1,created_at:fixtureNow.toISOString(),updated_at:fixtureNow.toISOString()});
     const assignment="assignment-"+id;
     data.candidate_application_assignments?.push({assignment_id:assignment,application_id:id,group_id:String(payload.group_id),from_group_id:null,started_at:fixtureNow.toISOString(),ended_at:null,actor_id:data.profile?.id??null,reason:null,attribution_inferred:false});
-    data.recruitment_logs.push({...log(data.recruitment_logs.length+100,String(payload.candidate_id),"Phone Screen",null,1,"2026-07-24"),application_id:id,entry_assignment_id:assignment,outcome_assignment_id:null});
+    const pending = {...log(data.recruitment_logs.length+100,String(payload.candidate_id),"Phone Screen",null,1,"2026-07-24"),application_id:id,entry_assignment_id:assignment,outcome_assignment_id:null};
+    data.recruitment_logs.push(pending);
+    data.recruitment_log_history?.push(pending);
   }
-  if(endpoint === "app_transfer_candidate_application_v1") {
+  if (endpoint === "app_set_application_sourcing_v1" || (endpoint === "app_edit_candidate_application_v1" && !payload.group_id)) {
+    const app = data.candidate_applications?.find(row=>row.application_id===payload.application_id);
+    if (app && (payload.sourcing_type === "passive" || payload.sourcing_type === "active")) {
+      app.sourcing_type = payload.sourcing_type;
+      app.version++;
+    }
+  }
+  if(endpoint === "app_transfer_candidate_application_v1" || (endpoint === "app_edit_candidate_application_v1" && payload.group_id)) {
     const app=data.candidate_applications?.find(row=>row.application_id===payload.application_id);if(!app)return;
     data.candidate_application_assignments?.filter(row=>row.application_id===app.application_id&&!row.ended_at).forEach(row=>row.ended_at=fixtureNow.toISOString());
     data.candidate_application_assignments?.push({assignment_id:"transfer-"+Date.now(),application_id:app.application_id,group_id:String(payload.group_id),from_group_id:app.group_id,started_at:fixtureNow.toISOString(),ended_at:null,actor_id:data.profile?.id??null,reason:String(payload.reason),attribution_inferred:false});
     app.group_id=String(payload.group_id);app.version++;
+    if (payload.sourcing_type === "passive" || payload.sourcing_type === "active") app.sourcing_type = payload.sourcing_type;
   }
   if (endpoint === "app_create_group_match") {
     const docId = String(payload.doc_id ?? "");

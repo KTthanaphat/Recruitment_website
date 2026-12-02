@@ -88,6 +88,7 @@ export function subscribeRecruitmentQuery(client: object | null, request: Recrui
 }
 function affectedQuery(request: RecruitmentListRequest, receipt: CandidateActionReceipt, count = false) {
  if (!recruitmentListDependenciesForMutation(receipt.operation).includes(request.entity)) return false;
+ if (receipt.operation === "app_edit_candidate_application_v1" && !receipt.effects.includes("summary") && request.entity !== "pipeline_history" && request.entity !== "audit_log") return false;
  const filters = request.filters ?? {};
  if (count && request.entity !== "audit_log" && !receipt.effects.includes("counts")) {
   const changesMembership = Boolean(request.search) || (receipt.operation === "app_upsert_candidate_profile_v2" && request.entity === "candidate_registry") || ["aging","over_sla"].includes(String(filters.boardFilter ?? ""));
@@ -241,8 +242,9 @@ const REQUISITION_GROUP_MUTATION_DEPENDENCIES = ["audit_log", "requisitions", "p
 /** Candidate operations are narrow; other and unknown writes keep conservative invalidation. */
 export function recruitmentListDependenciesForMutation(endpoint: string): readonly RecruitmentListEntity[] {
   if (endpoint === "app_upsert_candidate_note_v2") return ["audit_log"];
-  if (endpoint === "app_upsert_candidate_profile_v2") return ["candidate_registry", "candidate_applications", "pipeline_stage", "audit_log"];
-  if (["app_start_pipeline_stage_v2", "app_update_pipeline_pending_v2", "app_complete_pipeline_stage_v2", "app_pass_pipeline_jump_v2", "app_correct_pipeline_stage_record_v3", "app_create_candidate_application_v1", "app_transfer_candidate_application_v1"].includes(endpoint)) return ["candidate_registry", "candidate_applications", "pipeline_history", "pipeline_stage", "audit_log"];
+  if (endpoint === "app_set_application_sourcing_v1") return ["pipeline_history", "audit_log"];
+  if (endpoint === "app_upsert_candidate_profile_v2") return ["candidate_registry", "candidate_applications", "pipeline_history", "pipeline_stage", "audit_log"];
+  if (["app_start_pipeline_stage_v2", "app_update_pipeline_pending_v2", "app_complete_pipeline_stage_v2", "app_pass_pipeline_jump_v2", "app_correct_pipeline_stage_record_v3", "app_create_candidate_application_v1", "app_transfer_candidate_application_v1", "app_edit_candidate_application_v1"].includes(endpoint)) return ["candidate_registry", "candidate_applications", "pipeline_history", "pipeline_stage", "audit_log"];
   if (["app_upsert_offer", "app_confirm_offer_start_v1"].includes(endpoint)) return OFFER_MUTATION_DEPENDENCIES;
   if ([
     "app_create_candidate_application_v1", "app_start_pipeline_stage_v2", "app_update_pipeline_pending_v2",

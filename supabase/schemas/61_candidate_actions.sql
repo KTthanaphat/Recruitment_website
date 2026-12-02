@@ -241,7 +241,7 @@ declare
 begin
  if auth.uid() is null or not app_private.is_recruitment_reader() then raise exception 'RECRUITMENT_READ_NOT_AUTHORIZED'; end if;
  if p_request_id is null or p_payload is null or jsonb_typeof(p_payload)<>'object' then raise exception 'CANDIDATE_ACTION_INVALID'; end if;
- if p_operation not in ('app_start_pipeline_stage_v2','app_update_pipeline_pending_v2','app_complete_pipeline_stage_v2','app_pass_pipeline_jump_v2','app_correct_pipeline_stage_record_v3','app_upsert_candidate_profile_v2','app_upsert_candidate_note_v2','app_create_candidate_application_v1','app_transfer_candidate_application_v1') then raise exception 'CANDIDATE_ACTION_OPERATION_INVALID'; end if;
+ if p_operation not in ('app_start_pipeline_stage_v2','app_update_pipeline_pending_v2','app_complete_pipeline_stage_v2','app_pass_pipeline_jump_v2','app_correct_pipeline_stage_record_v3','app_upsert_candidate_profile_v2','app_upsert_candidate_note_v2','app_create_candidate_application_v1','app_transfer_candidate_application_v1','app_set_application_sourcing_v1','app_edit_candidate_application_v1') then raise exception 'CANDIDATE_ACTION_OPERATION_INVALID'; end if;
  if v_candidate is null and nullif(p_payload->>'application_id','') is not null then
   select candidate_id into v_candidate from public.candidate_applications where application_id=(p_payload->>'application_id')::uuid;
  end if;
@@ -264,6 +264,8 @@ begin
  when 'app_upsert_candidate_note_v2' then v_result:=public.app_upsert_candidate_note_v2(p_payload);
  when 'app_create_candidate_application_v1' then v_result:=public.app_create_candidate_application_v1(p_payload);
  when 'app_transfer_candidate_application_v1' then v_result:=public.app_transfer_candidate_application_v1(p_payload);
+ when 'app_set_application_sourcing_v1' then v_result:=app_private.set_application_sourcing_v1(p_payload);
+ when 'app_edit_candidate_application_v1' then v_result:=app_private.edit_candidate_application(p_payload);
  else raise exception 'CANDIDATE_ACTION_OPERATION_INVALID'; end case;
  if coalesce((v_result->>'ok')::boolean,false) is not true or v_result ? 'error' then return v_result; end if;
  v_candidate:=coalesce(v_result->>'candidate_id',v_candidate,v_result->>'id');
@@ -281,6 +283,7 @@ begin
  select coalesce(jsonb_agg(to_jsonb(r)),'[]') into v_references from public.candidate_references r where candidate_id=v_candidate and app_private.can_read_candidate(v_candidate);
  v_effects:=case
  when p_operation='app_upsert_candidate_note_v2' then array['detail','audit']
+ when p_operation='app_set_application_sourcing_v1' or (p_operation='app_edit_candidate_application_v1' and not p_payload ? 'group_id') then array['records','detail','audit']
  when p_operation='app_upsert_candidate_profile_v2' and nullif(v_result->>'application_id','') is null then array['registry','records','detail','audit']
  when p_operation='app_update_pipeline_pending_v2' then array['records','detail','calendar','metrics','audit']
  else array['records','detail','counts','summary','calendar','reports','audit'] end;

@@ -32,6 +32,7 @@ import { clearPipelineSummaryCache } from "@/lib/pipeline-summary-loader";
 import { clearDashboardSummaryCache, invalidateRequisitionSummaryCache, loadDashboardFilterOptions, loadHomeBannerSummary, loadWelcomeSummary, readWelcomeSnapshot, loadWelcomeMessage, readWelcomeMessageSnapshot, isHomeWorkQueueAccessDenied, type HomeBannerSummary, type WelcomeSummary, type WelcomeMessageSummary } from "@/lib/dashboard-summary-client";
 import { DetailGrid, SectionHeading } from "@/components/ui/RecordDetailFields";
 import { CandidateProfilePanel, CandidateApplicationDetailsAction, CandidateApplicationDetailsExtras } from "@/components/candidates/CandidateProfilePanel";
+import { ApplicationSourcingField, applicationSourcingLabel, isApplicationSourcingType } from "@/components/candidates/ApplicationSourcingField";
 import { applicationLogs, belongsToApplication, selectedApplication, applicationKey } from "@/lib/applications";
 import { HomeView } from "@/components/dashboard/HomeView";
 import { WelcomeBackPrompt } from "@/components/dashboard/WelcomeBackPrompt";
@@ -1379,11 +1380,19 @@ export function RecruitmentWorkspace({ initialView }: { initialView: ViewId }) {
     const formApplicationId = String(formData.get("application_id") ?? "");
     if (modal !== "candidate" && (processDefaults.application_id || modalDefaults.application_id || selectedApplicationId)) actionPayload.application_id = formApplicationId || processDefaults.application_id || modalDefaults.application_id || selectedApplicationId;
     if (modal === "candidate" && formData.get("existing_candidate_id")) {
-      prepareRpcAction("app_create_candidate_application_v1", { candidate_id: String(formData.get("existing_candidate_id")), group_id: String(formData.get("group_id")) }, `Add application: ${formData.get("existing_candidate_id")} → ${formData.get("group_id")}`);
+      const groupId = emptyToNull(formData.get("group_id"));
+      const sourcingType = formData.get("sourcing_type");
+      if (!groupId) throw new Error(translate(language, "selectGroup"));
+      if (!isApplicationSourcingType(sourcingType)) throw new Error(translate(language, "applicationSourcingRequired"));
+      const candidateId = String(formData.get("existing_candidate_id"));
+      prepareRpcAction("app_create_candidate_application_v1", { candidate_id: candidateId, group_id: groupId, sourcing_type: sourcingType },
+        `${candidateId} → ${groupId} · ${translate(language, "applicationSourcingType")}: ${applicationSourcingLabel(language, sourcingType)}`);
       return;
     }
     if (modal === "candidate") validateCandidatePayload(payload, language);
-    const summary = buildSummary(modal, payload);
+    const sourcingType = actionPayload.sourcing_type;
+    const summary = buildSummary(modal, payload) + (isApplicationSourcingType(sourcingType)
+      ? ` · ${translate(language, "applicationSourcingType")}: ${applicationSourcingLabel(language, sourcingType)}` : "");
     if(modal === "candidate") {
       if(!supabase||candidateReviewBusy) return;
       const original=JSON.stringify(Array.from(new FormData(form).entries()));
@@ -1487,9 +1496,19 @@ export function RecruitmentWorkspace({ initialView }: { initialView: ViewId }) {
       }
     } catch (saveError) {
       setPendingAction(null);
-      if (isCandidateAction(savedAction.endpoint) && detail?.type === "candidate") { invalidateScopedCandidateDetail(supabase, detailAccessScope, new Set([detail.id])); setCandidateDetailRetry(value => value+1); }
       const message = saveError instanceof Error ? saveError.message : translate(language, "updateDeniedFallback");
-      showUpdateDenial(message.includes("APPLICATION_GROUP_ALREADY_USED") ? (language === "th" ? "ผู้สมัครมีเส้นทางใบสมัครสำหรับกลุ่มนี้แล้ว โปรดเลือกกลุ่มอื่น หรือย้ายเส้นทางเดิมกลับมา" : "This candidate already has a journey for this group. Choose another group, or return the original journey.") : secretErrorMessage(message, language));
+      const sourcingRejected = message.includes("APPLICATION_SOURCING_TYPE_REQUIRED");
+      const groupAlreadyUsed = message.includes("APPLICATION_GROUP_ALREADY_USED");
+      const keepApplicationDraft = sourcingRejected || (groupAlreadyUsed && savedAction.endpoint === "app_create_candidate_application_v1");
+      if (!keepApplicationDraft && isCandidateAction(savedAction.endpoint) && detail?.type === "candidate") {
+        invalidateScopedCandidateDetail(supabase, detailAccessScope, new Set([detail.id]));
+        setCandidateDetailRetry(value => value + 1);
+      }
+      if (sourcingRejected) {
+        showUpdateDenial(translate(language, "applicationSourcingRequired"));
+      } else if (savedAction.endpoint === "app_set_application_sourcing_v1" && message.includes("APPLICATION_STALE_WRITE")) {
+        showUpdateDenial(translate(language, "applicationSourcingStale"));
+      } else showUpdateDenial(groupAlreadyUsed ? (language === "th" ? "ผู้สมัครมีเส้นทางใบสมัครสำหรับกลุ่มนี้แล้ว โปรดเลือกกลุ่มอื่น หรือย้ายเส้นทางเดิมกลับมา" : "This candidate already has a journey for this group. Choose another group, or return the original journey.") : secretErrorMessage(message, language));
     } finally {
       pendingSaveLock.current = false;
       setBusy(false);
@@ -1708,7 +1727,23 @@ export function RecruitmentWorkspace({ initialView }: { initialView: ViewId }) {
       ? <LoadingSkeleton variant="detail" label={<>{translate(language, "loadingRecruitmentRecords")}</>} className="py-6 text-sm text-slate" />
       : candidateDetail.error && !hydratedCandidateData
         ? <div role="alert" className="grid gap-3 py-4 text-sm text-slate"><p>{candidateDetail.error}</p><RetryIconButton title={`${language === "th" ? "ลองโหลดข้อมูลอีกครั้ง" : "Retry loading"}: Recruitment Workspace`} type="button"  onClick={() => setCandidateDetailRetry(value => value + 1)}>{translate(language, "retry")}</RetryIconButton></div>
-        : hydratedCandidateData ? <><div aria-busy={candidateDetail.loading}>{candidateDetail.loading && applicationReady ? <RefreshIndicator language={language} /> : null}{candidateDetail.error && applicationReady ? <div role="alert" className="text-sm text-scarlet">{candidateDetail.error} <RetryIconButton type="button" onClick={() => setCandidateDetailRetry(value => value+1)}>{translate(language,"retry")}</RetryIconButton></div> : null}</div><CandidateProfilePanel key={detail.id} candidateId={detail.id} applicationId={selectedJourney?.application_id ?? null} profilePending={!applicationReady} applicationLoading={!applicationReady&&!candidateDetail.error} applicationError={!applicationReady?candidateDetail.error:null} onApplicationRetry={()=>setCandidateDetailRetry(value=>value+1)} data={hydratedCandidateData} language={language} client={supabase} accessScope={detailAccessScope} onSelect={(id)=>{setSelectedApplicationId(id);const url=new URL(window.location.href);url.searchParams.set("applicationId",id);window.history.pushState({},"",url);}} onEdit={() => openDetailCandidateChange(detail.id)} onAction={(rpc,payload,summary)=>{if(applicationReady)prepareRpcAction(rpc,payload,summary);}}>{selectedJourney && applicationReady ? legacyDetailBody.body : null}</CandidateProfilePanel></>
+        : hydratedCandidateData ? <><div aria-busy={candidateDetail.loading}>{candidateDetail.loading && applicationReady ? <RefreshIndicator language={language} /> : null}{candidateDetail.error && applicationReady ? <div role="alert" className="text-sm text-scarlet">{candidateDetail.error} <RetryIconButton type="button" onClick={() => setCandidateDetailRetry(value => value+1)}>{translate(language,"retry")}</RetryIconButton></div> : null}</div><CandidateProfilePanel key={detail.id} candidateId={detail.id} applicationId={selectedJourney?.application_id ?? null} profilePending={!applicationReady} applicationLoading={!applicationReady&&!candidateDetail.error} applicationError={!applicationReady?candidateDetail.error:null} onApplicationRetry={() => { if (supabase) invalidateScopedCandidateDetail(supabase, detailAccessScope, new Set([detail.id])); setCandidateDetailRetry(value => value + 1); }} data={hydratedCandidateData} language={language} client={supabase} accessScope={detailAccessScope} onSelect={(id)=>{setSelectedApplicationId(id);const url=new URL(window.location.href);url.searchParams.set("applicationId",id);window.history.pushState({},"",url);}} onEdit={() => openDetailCandidateChange(detail.id)} onAction={(rpc,payload,summary)=>{if(applicationReady)prepareRpcAction(rpc,payload,summary);}} onSaveApplication={async payload => {
+          if (!supabase || activeAccessRef.current !== detailAccessScope || selectedJourney?.application_id !== payload.application_id) {
+            throw new Error(translate(language, "updateDeniedFallback"));
+          }
+          const committed = await performCandidateAction(supabase, "app_edit_candidate_application_v1", payload);
+          commitCandidateResult(committed.action_result);
+          const removed = committed.action_result.removed_applications;
+          if (removed.length && activeAccessRef.current === detailAccessScope) {
+            setSelectedApplicationId(current => current && removed.includes(current) ? null : current);
+            const url = new URL(window.location.href);
+            if (removed.includes(url.searchParams.get("applicationId") ?? "")) {
+              url.searchParams.delete("applicationId");
+              window.history.replaceState({}, "", url);
+            }
+          }
+          setStatus(language === "th" ? "บันทึกการแก้ไขใบสมัครแล้ว" : "Application changes saved.");
+        }}>{selectedJourney && applicationReady ? legacyDetailBody.body : null}</CandidateProfilePanel></>
         : <p>{translate(language, "candidateUnavailable")}</p>
   } : detail?.type === "requisition" ? {
     ...legacyDetailBody,
@@ -2155,6 +2190,7 @@ function buildPayload(modal: Exclude<ModalName, null>, formData: FormData) {
       phone_no: emptyToNull(formData.get("phone_no")),
       email: emptyToNull(formData.get("email")),
       group_id: emptyToNull(formData.get("group_id")),
+      ...(formData.has("sourcing_type") ? { sourcing_type: emptyToNull(formData.get("sourcing_type")) } : {}),
       position_interests: emptyToNull(formData.get("position_interests")),
       ...(formData.has("note") ? {note: emptyToNull(formData.get("note")),expected_note_id:emptyToNull(formData.get("expected_note_id")),expected_note_version:emptyToNull(formData.get("expected_note_version"))}:{}),
       channel,
@@ -2409,6 +2445,9 @@ function replacementNamesPayload(formData: FormData) {
 }
 
 function validateCandidatePayload(payload: Record<string, unknown>, language: Language) {
+  if (payload.mode === "new" && payload.group_id && !isApplicationSourcingType(payload.sourcing_type)) {
+    throw new Error(translate(language, "applicationSourcingRequired"));
+  }
   const requiredFields = [
     ...(valueAsString(payload.mode) === "change" ? ["candidate_id"] : []),
     "name",
@@ -3214,7 +3253,7 @@ function CandidatePrefillFields({
     </SelectInput>
     {existingCandidateAccess==="loading"?<p role="status" className="text-xs text-slate">{translate(language,"loading")}</p>:null}{existingCandidateAccess==="denied"?<p role="alert" className="text-xs text-danger">{language==="th"?"ไม่มีสิทธิ์เพิ่มใบสมัครให้ผู้สมัครรายนี้":"You cannot add an application for this candidate."}</p>:null}{existingCandidateAccess==="error"?<p role="alert" className="text-xs text-danger">{translate(language,"loadFailed")}</p>:null}{existingCandidates.loading?<p role="status" className="text-xs text-slate">{translate(language,"loading")}</p>:null}{existingCandidates.error?<p role="alert" className="text-xs text-danger">{translate(language,"loadFailed")} <Button type="button" variant="secondary" size="sm" onClick={existingCandidates.retry}>{translate(language,"retry")}</Button></p>:null}
   </Field> : null;
-  if (authorizedExistingCandidateId) return <div className="grid gap-4">{existingPicker}<Field label={translate(language, "groupId")}><DestinationControls language={language} name="group_id" label={translate(language,"groupId")} emptyLabel={translate(language,"selectGroup")} value={groupLocked ? groupValue : selectedGroupId} onChange={setSelectedGroupId} options={destinationOptions} locked={groupLocked} searchable knownGroupPosition={lockedGroupPosition} positionFirst/>{groupLocked ? <input type="hidden" name="group_id" value={groupValue}/> : null}{groupLocked ? <span className="text-xs font-medium text-slate">{translate(language, "groupLockedToWorkspace")}</span> : null}</Field><p className="text-sm text-slate">{language === "th" ? "เพิ่มใบสมัครใหม่โดยใช้ข้อมูลเดิม ไม่สร้างผู้สมัครซ้ำ" : "Create an application using this profile; no duplicate person is created."}</p></div>;
+  if (authorizedExistingCandidateId) return <div className="grid gap-4">{existingPicker}<div className="grid items-start gap-4 sm:grid-cols-2"><Field label={translate(language, "groupId")}><DestinationControls language={language} name="group_id" label={translate(language,"groupId")} emptyLabel={translate(language,"selectGroup")} value={groupLocked ? groupValue : selectedGroupId} onChange={setSelectedGroupId} options={destinationOptions} locked={groupLocked} searchable knownGroupPosition={lockedGroupPosition} positionFirst/>{groupLocked ? <input type="hidden" name="group_id" value={groupValue}/> : null}{groupLocked ? <span className="text-xs font-medium text-slate">{translate(language, "groupLockedToWorkspace")}</span> : null}</Field>{(groupLocked ? groupValue : selectedGroupId) ? <ApplicationSourcingField key={authorizedExistingCandidateId} language={language} /> : null}</div><p className="text-sm text-slate">{language === "th" ? "เพิ่มใบสมัครใหม่โดยใช้ข้อมูลเดิม ไม่สร้างผู้สมัครซ้ำ" : "Create an application using this profile; no duplicate person is created."}</p></div>;
   return (
     <div className="grid gap-4 md:grid-cols-2">
       {existingPicker}
@@ -3241,6 +3280,7 @@ function CandidatePrefillFields({
         {groupLocked ? <input type="hidden" name="group_id" value={groupValue} /> : null}
         {mode === "new" && defaults.lock_group_id ? <span className="text-xs font-medium text-slate">{translate(language, "groupLockedToWorkspace")}</span> : null}
       </Field>
+      {mode === "new" && (groupLocked ? groupValue : selectedGroupId) ? <ApplicationSourcingField language={language} /> : null}
       <Field label={translate(language, "channel")}>
         <CreateSelectInput name="channel" required value={selectedChannel} onChange={(event) => setSelectedChannel(event.target.value)} disabled={availableChannels.length === 0}>
           <option value="">{availableChannels.length === 0 ? translate(language, "noSourcingChannelsForGroup") : translate(language, "selectChannel")}</option>
@@ -4109,12 +4149,13 @@ const reviewLabels: Record<string, [string, string]> = {
 };
 const reviewHiddenKeys = new Set(["duplicate_review", "secret_link_confirmed", "application_id", "stage_instance_id", "current_stage_instance_id", "reference_id"]);
 const reviewContactKeys = new Set(["phone_no", "email", "channel", "ref_name", "first_contact_date", "candidate_folder_url"]);
-const reviewIdentityKeys = new Set(["name", "nickname", "candidate_id", "doc_id", "group_id", "position", "group_position", "site", "department", "section", "level"]);
+const reviewIdentityKeys = new Set(["name", "nickname", "candidate_id", "doc_id", "group_id", "sourcing_type", "position", "group_position", "site", "department", "section", "level"]);
 const reviewValues: Record<string, [string, string]> = {
   new: ["New", "สร้างใหม่"], change: ["Change", "แก้ไข"], pass: ["Passed", "ผ่าน"], fail: ["Failed", "ไม่ผ่าน"], ongoing: ["Ongoing", "กำลังดำเนินการ"], closed: ["Closed", "ปิดแล้ว"], cancelled: ["Cancelled", "ยกเลิก"], available: ["Available", "ติดต่อได้"], unavailable: ["Unavailable", "ติดต่อไม่ได้"], archived: ["Archived", "เก็บถาวร"], started: ["Started", "เริ่มงานแล้ว"], did_not_start: ["Did not start", "ไม่เริ่มงาน"], phone: ["Phone", "โทรศัพท์"], email: ["Email", "อีเมล"], other: ["Other", "อื่น ๆ"], replacement: ["Replacement", "ทดแทน"]
 };
 
 function reviewLabel(key: string, language: Language) {
+  if (key === "sourcing_type") return translate(language, "applicationSourcingType");
   const channel = SOURCING_CHANNELS.find(item => item.enabled === key || item.count === key);
   if (channel) return channel.count === key ? (language === "th" ? `จำนวนผู้สมัคร ${channel.label}` : `${channel.label} applicants`) : channel.label;
   return reviewLabels[key]?.[language === "th" ? 1 : 0] ?? key.replace(/_/g, " ").replace(/^./, letter => letter.toUpperCase());
@@ -4132,6 +4173,7 @@ function reviewEntries(value: Record<string, unknown>) {
 }
 
 function reviewValue(key: string, item: unknown, language: Language) {
+  if (key === "sourcing_type" && isApplicationSourcingType(item)) return applicationSourcingLabel(language, item);
   if (key === "password") return "••••••••";
   if (typeof item === "boolean") return item ? (language === "th" ? "ใช่" : "Yes") : (language === "th" ? "ไม่" : "No");
   if (typeof item === "string") {
@@ -4551,6 +4593,7 @@ function buildDetailBodyV2(
           <div className="mb-3 flex flex-wrap items-center justify-between gap-3"><SectionHeading icon={<ContactRound size={19} />} title={language === "th" ? "รายละเอียดใบสมัคร" : "Application details"} /><CandidateApplicationDetailsAction /></div>
         <DetailGrid workspace language={language} rows={[
           { label: "Group ID", value: candidate.group_id ?? candidate.doc_group_id ?? "-", copyValue: candidate.group_id ?? candidate.doc_group_id, icon: <UsersRound size={18} /> },
+          { label: translate(language, "applicationSourcingType"), value: applicationSourcingLabel(language, candidate.sourcing_type), icon: <ContactRound size={18} /> },
           { label: "Doc IDs", value: candidate.doc_ids.join(", ") || "-", copyValue: candidate.doc_ids.join(", ") || undefined, icon: <Files size={18} /> },
           { label: "Group Position", value: candidate.group_position ?? "-", copyValue: candidate.group_position, icon: <BriefcaseBusiness size={18} /> },
           { label: "Site", value: candidate.site ?? "-", copyValue: candidate.site, icon: <Building2 size={18} /> },

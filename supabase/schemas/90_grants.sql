@@ -109,3 +109,9 @@ revoke all on function public.app_candidate_action_v1(text,jsonb,uuid), public.a
 grant execute on function public.app_candidate_action_v1(text,jsonb,uuid), public.app_pipeline_card_location_v1(uuid,text,jsonb,text,text), app_private.candidate_action_cards_v1(uuid[],date) to authenticated;
 
 do $$ declare f record;begin for f in select p.oid::regprocedure name from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='app_private' and p.proname in ('guard_secret_requisition','guard_secret_group','guard_secret_link','guard_secret_transfer','after_secret_reveal','stamp_secret_audit','classify_group_audit') loop execute format('revoke all on function %s from public,anon,authenticated',f.name);end loop;end $$;
+
+do $$ begin
+  if to_regprocedure('app_private.transfer_candidate_application(jsonb,text)') is not null then
+    revoke all on function app_private.transfer_candidate_application(jsonb,text) from public,anon,authenticated;
+  end if;
+end $$;

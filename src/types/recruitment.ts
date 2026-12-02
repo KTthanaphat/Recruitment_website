@@ -94,6 +94,8 @@ export type DocumentGroup = {
   updated_at: string;
 };
 
+export type ApplicationSourcingType = "passive" | "active";
+
 export type Candidate = {
   home_site?: string;
   created_by?: string;
@@ -101,6 +103,7 @@ export type Candidate = {
   position_interests?: string | null;
   application_id?: string;
   application_state?: "active" | "closed";
+  sourcing_type?: ApplicationSourcingType | null;
   candidate_id: string;
   name: string;
   nickname: string | null;
@@ -117,11 +120,12 @@ export type Candidate = {
   updated_at: string;
 };
 
-export type CandidateProfile = Omit<Candidate, "application_id" | "application_state"> & { home_site: string | null };
+export type CandidateProfile = Omit<Candidate, "application_id" | "application_state" | "sourcing_type"> & { home_site: string | null };
 export type CandidateApplication = {
   application_id: string;
   candidate_id: string;
   group_id: string;
+  sourcing_type?: ApplicationSourcingType | null;
   state: "active" | "closed";
   closure_reason: string | null;
   closed_at: string | null;
