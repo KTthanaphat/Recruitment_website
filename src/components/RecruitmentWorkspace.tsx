@@ -219,6 +219,7 @@ type ProcessDefaults = {
 };
 
 type ModalDefaults = {
+  selectedOffer?: Offer;
   application_id?: string;
   mode?: "new" | "change";
   selectedId?: string;
@@ -1641,7 +1642,7 @@ export function RecruitmentWorkspace({ initialView }: { initialView: ViewId }) {
     });
   }, [language]);
   const openDetailOffer = useCallback((offer: Offer) => {
-    setModalDefaults({ mode: "change", application_id: offer.application_id, selectedId: String(offer.offer_id), candidate_id: offer.candidate_id, doc_id: offer.doc_id });
+    setModalDefaults({ mode: "change", selectedOffer: offer, application_id: offer.application_id, selectedId: String(offer.offer_id), candidate_id: offer.candidate_id, doc_id: offer.doc_id });
     setActiveModal("offer");
   }, []);
   const openCandidateDetail = useCallback((candidateId: string, applicationId?: string) => {
@@ -2680,6 +2681,7 @@ function RecordModal({
 
   if (!modal) return null;
   const selectedRecords = selectedModalRecords(data, selectedId);
+  const selectedOffer = selectedRecords.offer ?? (String(modalDefaults.selectedOffer?.offer_id ?? "") === selectedId ? modalDefaults.selectedOffer ?? null : null);
   const exactStateMatches = exactRequisitionState?.id === selectedId && exactRequisitionState.scope === accessScope && exactRequisitionState.client === client;
   const scopedSelectedRequisition = selectedRequisitionRow?.doc_id === selectedId ? selectedRequisitionRow : selectedRequisition?.doc_id === selectedId ? enrichRequisitions({ ...data, requisitions: [selectedRequisition] })[0] ?? null : exactStateMatches && exactRequisitionState.status === "ready" ? exactRequisitionState.row : null;
   const exactTargetRequired = Boolean(selectedId && (modal === "status" || (modal === "requisition" && mode === "change")));
@@ -2726,7 +2728,7 @@ function RecordModal({
         {modal === "pipeline_record_correction" ? <PipelineRecordCorrectionFields canEditPendingDate={data.profile?.role === "system_admin"} defaults={processDefaults} language={language} reasons={data.rejection_reasons} /> : null}
         {modal === "stage_outcome" ? <StageOutcomeFields defaults={processDefaults} language={language} reasons={data.rejection_reasons} /> : null}
         {modal === "pipeline_pass" ? <PipelinePassFields data={data} defaults={processDefaults} language={language} /> : null}
-        {modal === "offer" ? <OfferPrefillFields data={data} language={language} mode={mode} selectedId={selectedId} selected={selectedRecords.offer} defaults={modalDefaults} onSelect={setSelectedId} client={client} accessScope={accessScope} /> : null}
+        {modal === "offer" ? <OfferPrefillFields data={data} language={language} mode={mode} selectedId={selectedId} selected={selectedOffer} defaults={modalDefaults} onSelect={setSelectedId} client={client} accessScope={accessScope} /> : null}
         {modal === "start_confirmation" ? <StartConfirmationFields defaults={processDefaults} language={language} /> : null}
         {modal === "group" ? <GroupPrefillFields data={data} language={language} mode={mode} selectedId={selectedId} selected={selectedRecords.group} defaults={modalDefaults} onSelect={setSelectedId} client={client} accessScope={accessScope} /> : null}
         {modal === "group_match" ? <CreateAndMatchGroupFields client={client} accessScope={accessScope} lookupScope={lookupScope} profile={profile} defaults={modalDefaults} language={language} onLookupState={reportGroupSeedState} /> : null}
@@ -3789,6 +3791,7 @@ function OfferPrefillFields({
         <Field label={translate(language, "existingOffer")}>
           <SelectInput name="offer_selector" required value={selectedId} onChange={(event) => onSelect(event.target.value)}>
             <option value="">{translate(language, "selectOfferOption")}</option>
+            {selected && !data.offers.some((offer) => offer.offer_id === selected.offer_id) ? <option value={selected.offer_id}>{offerOptionLabel(data, selected)}</option> : null}
             {data.offers.map((offer) => <option key={offer.offer_id} value={offer.offer_id}>{offerOptionLabel(data, offer)}</option>)}
           </SelectInput>
         </Field>
