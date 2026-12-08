@@ -79,7 +79,7 @@ import {
   type PipelineDisplayStage
 } from "@/lib/constants";
 import { currentLocalSourcingCycleSaturday, formatLocalDateInput, sourcingCycleSaturday } from "@/lib/dates";
-import { appendLegacyOption, departmentOptions, sectionOptionsForDepartment, type DepartmentSectionRow } from "@/lib/department-section-data";
+import { appendLegacyOption, departmentOptions, resolveRequisitionOrganization, sectionOptionsForDepartment, type DepartmentSectionRow } from "@/lib/department-section-data";
 import {
   emptyDashboardData,
   enrichCandidates,
@@ -2830,13 +2830,17 @@ function RequisitionFields({
   const [departmentValue, setDepartmentValue] = useState(selected?.department ?? "");
   const [sectionValue, setSectionValue] = useState(selected?.section ?? "");
   const [departmentSectionRows, setDepartmentSectionRows] = useState<DepartmentSectionRow[]>([]);
+  const organization = useMemo(
+    () => resolveRequisitionOrganization(departmentSectionRows, selectedSite, departmentValue, sectionValue),
+    [departmentSectionRows, selectedSite, departmentValue, sectionValue]
+  );
   const departmentSelectOptions = useMemo(
-    () => appendLegacyOption(departmentOptions(departmentSectionRows, language, selectedSite), selected?.department),
-    [departmentSectionRows, language, selected?.department, selectedSite]
+    () => appendLegacyOption(departmentOptions(departmentSectionRows, language, selectedSite), organization.department),
+    [departmentSectionRows, language, organization.department, selectedSite]
   );
   const sectionSelectOptions = useMemo(
-    () => appendLegacyOption(sectionOptionsForDepartment(departmentSectionRows, language, selectedSite, departmentValue), selected?.section),
-    [departmentSectionRows, departmentValue, language, selected?.section, selectedSite]
+    () => appendLegacyOption(sectionOptionsForDepartment(departmentSectionRows, language, selectedSite, organization.department), organization.section),
+    [departmentSectionRows, language, organization.department, organization.section, selectedSite]
   );
 
   useEffect(() => {
@@ -2925,7 +2929,7 @@ function RequisitionFields({
         <CreateSelectInput
           name="department"
           required
-          value={departmentValue}
+          value={organization.department}
           disabled={!selectedSite || departmentSelectOptions.length === 0}
           onChange={(event) => {
             setDepartmentValue(event.target.value);
@@ -2939,11 +2943,11 @@ function RequisitionFields({
       <Field label={translate(language, "section")}>
         <CreateSelectInput
           name="section"
-          value={sectionValue}
+          value={organization.section}
           onChange={(event) => setSectionValue(event.target.value)}
-          disabled={!departmentValue || sectionSelectOptions.length === 0}
+          disabled={!organization.department || sectionSelectOptions.length === 0}
         >
-          <option value="">{departmentValue ? translate(language, "selectSection") : translate(language, "selectDepartmentFirst")}</option>
+          <option value="">{organization.department ? translate(language, "selectSection") : translate(language, "selectDepartmentFirst")}</option>
           {sectionSelectOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
         </CreateSelectInput>
       </Field>

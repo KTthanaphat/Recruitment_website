@@ -286,7 +286,7 @@ Requisitions:
 - Replacement names are stored as newline-delimited text in `replacement_names`; the RPC enforces the same non-empty-name/Headcount count.
 - New Position requisitions submit `replacement_names` as null.
 - After a new requisition is saved, the guided sourcing flow starts automatically.
-- Department and Section are dropdowns sourced from `dep_sec_data.csv` through `/api/department-sections`. Department options are filtered by selected Site, Section is disabled until Department is selected, and existing legacy saved values remain selectable when editing.
+- Department and Section are dropdowns sourced from `dep_sec_data.csv` through `/api/department-sections`. Department options are filtered by selected Site, Section is disabled until Department is selected, and the form submits Thai values for unambiguous organization choices, including previously saved English labels with a unique directory match. Duplicate English section labels include the Thai name. Unresolved legacy values remain selectable so recruiters can confirm the section before changing it.
 
 Guided flow:
 

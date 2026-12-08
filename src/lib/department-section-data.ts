@@ -18,13 +18,15 @@ export type SelectOption = {
 export function organizationLabel(rows: DepartmentSectionRow[], language: Language, site: string, value: string | null | undefined, kind: "department" | "section") {
   const raw = value?.trim() ?? "";
   if (!raw) return raw;
-  const row = rows.find((item) => siteMatches(item, site) && (kind === "department"
-    ? item.dep === raw || item.depEn === raw
-    : item.sec === raw || item.secEn === raw));
-  if (!row) return raw;
-  return language === "th"
-    ? (kind === "department" ? row.dep : row.sec) || raw
-    : (kind === "department" ? row.depEn : row.secEn) || raw;
+  const translations = new Set<string>();
+  for (const row of rows) {
+    if (!siteMatches(row, site)) continue;
+    const [thai, english] = kind === "department" ? [row.dep, row.depEn] : [row.sec, row.secEn];
+    if (raw !== thai && raw !== english) continue;
+    const label = language === "th" ? thai : english;
+    if (label) translations.add(label);
+  }
+  return translations.size === 1 ? [...translations][0] : raw;
 }
 
 export function parseDepartmentSectionCsv(csv: string): DepartmentSectionRow[] {
@@ -58,13 +60,44 @@ export function departmentOptions(rows: DepartmentSectionRow[], language: Langua
 export function sectionOptionsForDepartment(rows: DepartmentSectionRow[], language: Language, site: string, department: string): SelectOption[] {
   const normalized = department.trim();
   if (!normalized) return [];
-  return uniqueOptions(rows
+  const options = uniqueOptions(rows
     .filter((row) => siteMatches(row, site) && departmentMatches(row, normalized))
     .map((row) => ({
       value: canonicalSection(row),
       label: language === "th" ? row.sec || canonicalSection(row) : row.secEn || canonicalSection(row)
     }))
     .filter((option) => option.value));
+
+  const labelCounts = new Map<string, number>();
+  for (const { label } of options) {
+    const key = label.toLowerCase();
+    labelCounts.set(key, (labelCounts.get(key) ?? 0) + 1);
+  }
+  return options.map((option) => (labelCounts.get(option.label.toLowerCase()) ?? 0) > 1
+    ? { ...option, label: `${option.label} (${option.value})` }
+    : option);
+}
+
+export function resolveRequisitionOrganization(rows: DepartmentSectionRow[], site: string, department: string, section: string) {
+  const departmentKey = department.trim().toLowerCase();
+  const sectionKey = section.trim().toLowerCase();
+  const departments = rows.filter((row) => row.site === site
+    && [row.dep, row.depEn].some((label) => label.toLowerCase() === departmentKey));
+  const sections = sectionKey
+    ? departments.filter((row) => [row.sec, row.secEn].some((label) => label.toLowerCase() === sectionKey))
+    : [];
+
+  return {
+    department: uniqueLabel(sections.map(canonicalDepartment))
+      ?? uniqueLabel(departments.map(canonicalDepartment))
+      ?? department,
+    section: uniqueLabel(sections.map(canonicalSection)) ?? section
+  };
+}
+
+function uniqueLabel(labels: string[]) {
+  const distinct = new Set(labels.filter(Boolean));
+  return distinct.size === 1 ? [...distinct][0] : undefined;
 }
 
 export function appendLegacyOption(options: SelectOption[], value: string | null | undefined): SelectOption[] {
