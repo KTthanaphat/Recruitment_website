@@ -1852,7 +1852,7 @@ export function RecruitmentWorkspace({ initialView }: { initialView: ViewId }) {
 
       {initialView === "dashboard" ? (
         <div className="grid min-w-0 gap-6">
-          <DashboardPortal language={language} data={dashboardReportData} requisitions={dashboardRequisitions} offers={dashboardOffers} candidateOffers={publicPriorityData.offers} globalSite={filters.site} globalOwner={filters.owner} globalPriorityOnly={filters.priorityOnly}
+          <DashboardPortal accessScope={detailAccessScope} language={language} data={dashboardReportData} requisitions={dashboardRequisitions} offers={dashboardOffers} candidateOffers={publicPriorityData.offers} globalSite={filters.site} globalOwner={filters.owner} globalPriorityOnly={filters.priorityOnly}
             refreshKey={reportRefreshKey + candidateReportRevision + requisitionReportRevision}
             onOpenCandidate={(id, applicationId) => openCandidateDetail(id, applicationId)}
             onOpenRequisition={async row => { if (!supabase) return false; setBusy(true); setError(null); try {

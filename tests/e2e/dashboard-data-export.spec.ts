@@ -32,15 +32,16 @@ function sum(sheet: SectionView, name: string) { const col = column(sheet, name)
 async function download(page: Page, report: "performance" | "pipeline") {
     const title = report === "performance" ? "Recruitment Performance" : "Pipeline & Sources";
     await page.getByRole("button", { name: `Export ${title}`, exact: true }).click();
+    const chooser = page.getByRole("dialog", { name: "Export " + title, exact: true });
     const pending = page.waitForEvent("download");
-    await page.getByRole("dialog").getByRole("button", { name: `Export ${title} XLSX`, exact: true }).click();
+    await chooser.getByRole("button", { name: `Export ${title} XLSX`, exact: true }).click();
     const file = await pending;
     const chunks: Buffer[] = [];
     for await (const chunk of (await file.createReadStream())!)
         chunks.push(Buffer.from(chunk));
     const book = new Workbook();
     await book.xlsx.load(Buffer.concat(chunks));
-    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(chooser).toHaveCount(0);
     return { book, file };
 }
 test("Performance calculation and source contributions reconcile before workbook serialization", async ({ page }) => {

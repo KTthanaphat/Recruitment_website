@@ -635,7 +635,7 @@ language sql stable security invoker set search_path = '' as $$
 with report_candidates as materialized (
     select c.candidate_id,c.channel,c.group_id,c.doc_group_id from app_private.report_candidates c where app_private.can_read_candidate(c.candidate_id)
   ), base as (
-    select r.doc_id,r.site,r.department,r.section,r.position,r.level,r.head_count,r.request_type,r.status,r.pr_approved_date,r.created_at
+    select r.doc_id,r.level,r.head_count,r.status,r.pr_approved_date
     from app_private.report_requisitions r where app_private.can_read_requisition(r.doc_id)
       and (coalesce(p_scope->>'headerSite','')='' or r.site=p_scope->>'headerSite')
       and (coalesce(p_scope->>'headerPic','')='' or lower(btrim(coalesce(r.person_in_charge,'')))=lower(p_scope->>'headerPic'))
@@ -643,28 +643,23 @@ with report_candidates as materialized (
       and (jsonb_array_length(coalesce(p_scope->'sites','[]'::jsonb))=0 or r.site in (select jsonb_array_elements_text(p_scope->'sites')))
       and (jsonb_array_length(coalesce(p_scope->'departments','[]'::jsonb))=0 or r.department in (select jsonb_array_elements_text(p_scope->'departments')))
       and (jsonb_array_length(coalesce(p_scope->'levels','[]'::jsonb))=0 or exists(select 1 from jsonb_array_elements_text(p_scope->'levels') x(band) where btrim(coalesce(r.level,'')) ~* '^L?(0|[1-9]|1[0-4])$' and substring(btrim(r.level) from '([0-9]+)$')::int between split_part(x.band,'-',1)::int and split_part(x.band,'-',2)::int))
-  ), req_state as (
+      and r.pr_approved_date is not null and r.pr_approved_date<=p_end
+  ), req_state as materialized (
     select b.*,
       (select l.status from app_private.report_requisition_logs l where l.doc_id=b.doc_id and l.log_date<=p_end order by l.log_date desc,l.log_id desc limit 1) as last_status,
       exists(select 1 from app_private.report_requisition_logs l where l.doc_id=b.doc_id) as has_logs,
       (select l.log_date from app_private.report_requisition_logs l where l.doc_id=b.doc_id and l.status='filled' and l.log_date<=p_end order by l.log_date desc,l.log_id desc limit 1) as logged_filled_date,
-      (select max(o.accepted_date) from app_private.report_offers o where o.doc_id=b.doc_id and o.accepted_date<=p_end and (select count(*) from app_private.report_offers cap where cap.doc_id=b.doc_id and cap.accepted_date is not null and cap.accepted_date<=o.accepted_date and (cap.start_confirmation is distinct from 'did_not_start' or (cap.start_confirmed_at is null or (cap.start_confirmed_at at time zone 'UTC')::date >= o.accepted_date+1))) >= b.head_count) as offer_filled_date,
-      greatest(coalesce(b.head_count,0)-(select count(*) from app_private.report_offers o where o.doc_id=b.doc_id and o.accepted_date is not null and o.accepted_date<p_start and (o.start_confirmation is distinct from 'did_not_start' or o.start_confirmed_at is null or (o.start_confirmed_at at time zone 'UTC')::date>=p_start)),0)::int as open_at_start
+      (select max(o.accepted_date) from app_private.report_offers o where o.doc_id=b.doc_id and o.accepted_date<=p_end and (select count(*) from app_private.report_offers cap where cap.doc_id=b.doc_id and cap.accepted_date is not null and cap.accepted_date<=o.accepted_date and (cap.start_confirmation is distinct from 'did_not_start' or (cap.start_confirmed_at is null or (cap.start_confirmed_at at time zone 'UTC')::date >= o.accepted_date+1))) >= b.head_count) as offer_filled_date
     from base b
   ), eligible as (
-    select s.*,
-      case when s.last_status='cancel' or (not s.has_logs and s.status='cancel') then 'cancel'
-           when s.offer_filled_date is not null or s.last_status='filled' then 'filled' else 'ongoing' end as period_status,
-      coalesce(s.offer_filled_date,case when s.last_status='filled' then s.logged_filled_date end) as filled_date,
-      coalesce(s.pr_approved_date,(s.created_at at time zone 'UTC')::date) as opened_date
+    select s.doc_id
     from req_state s
-    where s.pr_approved_date is not null and s.pr_approved_date<=p_end
-      and (s.last_status is distinct from 'cancel') and (s.has_logs or s.status is distinct from 'cancel')
+    where (s.last_status is distinct from 'cancel') and (s.has_logs or s.status is distinct from 'cancel')
       and (coalesce(s.offer_filled_date,case when s.last_status='filled' then s.logged_filled_date end) is null or coalesce(s.offer_filled_date,case when s.last_status='filled' then s.logged_filled_date end)>=p_start)
       and (p_period in ('pim','custom') or (case when btrim(coalesce(s.level,'')) ~* '^L?(0|[1-9]|1[0-4])$' then case when substring(btrim(s.level) from '([0-9]+)$')::int<=6 then 30 when substring(btrim(s.level) from '([0-9]+)$')::int<=9 then 45 else 60 end end is not null and p_start<=p_end and s.pr_approved_date+(case when substring(btrim(s.level) from '([0-9]+)$')::int<=6 then 30 when substring(btrim(s.level) from '([0-9]+)$')::int<=9 then 45 else 60 end)>=p_start))
   ), group_docs as (
-    select d.group_id,array_agg(distinct e.doc_id order by e.doc_id) as docs
-    from eligible e join app_private.report_document_groups d on d.doc_id=e.doc_id where d.group_id is not null group by d.group_id
+    select distinct d.group_id
+    from eligible e join app_private.report_document_groups d on d.doc_id=e.doc_id where d.group_id is not null
   ), source_rows as (
     select u.group_id,u.week_start,u.applicants_fb,u.applicants_jobthai,u.applicants_jobtopgun,u.applicants_jobdb,u.applicants_jobbkk,u.applicants_linkedin,u.applicants_walkin,u.applicants_referral,u.applicants_others
     from app_private.report_sourcing_weekly_updates u join group_docs g using(group_id) where u.week_start between p_start and p_end
@@ -674,15 +669,14 @@ with report_candidates as materialized (
       ('Facebook',s.applicants_fb),('JobThai',s.applicants_jobthai),('JobTopGun',s.applicants_jobtopgun),('JobsDB',s.applicants_jobdb),('JobBKK',s.applicants_jobbkk),('LinkedIn',s.applicants_linkedin),('Walk-in',s.applicants_walkin),('Referral',s.applicants_referral),('Others',s.applicants_others)
     ) x(label,applicants)
   ), date_scoped_logs as materialized (
-    select l.* from app_private.report_recruitment_logs l
+    select l.application_id,l.candidate_id,l.recruitment_process,l.result,l.entry_assignment_id,l.outcome_assignment_id
+    from app_private.report_recruitment_logs l
     where l.superseded_at is null
       and l.recruitment_process in ('Phone Screen','HR Interview','Line Interview','Test','Reference Check','Offer')
+      and (l.result=1 or l.recruitment_process='Phone Screen')
       and (case when l.result=1 then coalesce(l.outcome_date,l.log_date) else l.log_date end) between p_start and p_end
   ), group_scoped_logs as materialized (
-    select l.log_id,l.application_id,l.candidate_id,l.recruitment_process,l.round,l.log_date,l.outcome_date,l.result,
-      btrim(coalesce(c.channel,'')) as channel,
-      coalesce(a.group_id,c.group_id,dg.group_id) as group_id,
-      case when l.result=1 then coalesce(l.outcome_date,l.log_date) else l.log_date end as activity_date
+    select l.application_id,l.candidate_id,l.recruitment_process,l.result,btrim(coalesce(c.channel,'')) as channel
     from date_scoped_logs l
     join report_candidates c on c.candidate_id=l.candidate_id
     left join app_private.report_candidate_application_assignments a on a.assignment_id=case when l.result is null then l.entry_assignment_id else l.outcome_assignment_id end and (l.application_id is null or a.application_id=l.application_id)
@@ -692,21 +686,18 @@ with report_candidates as materialized (
   ), readable_log_applications as materialized (
     select application_id from (select distinct application_id from group_scoped_logs where application_id is not null) a
     where app_private.can_read_application(a.application_id)
-  ), raw_logs as materialized (
-    select l.* from group_scoped_logs l
-    left join readable_log_applications a using(application_id)
-    where l.application_id is null or a.application_id is not null
-  ), resume_ranks as materialized (
-    select l.log_id,row_number() over(partition by l.candidate_id order by l.activity_date,l.log_id) as resume_rank
-    from raw_logs l where l.recruitment_process='Phone Screen'
-  ), pass_ranks as materialized (
-    select l.log_id,row_number() over(partition by l.candidate_id,l.recruitment_process order by l.activity_date,l.log_id) as pass_rank
-    from raw_logs l where l.result=1
-  ), stage_values as (
-    select x.*,case when rr.resume_rank=1 then 1 else 0 end as resume,case when pr.pass_rank=1 then 1 else 0 end as passed
-    from raw_logs x left join resume_ranks rr using(log_id) left join pass_ranks pr using(log_id)
-  ), candidate_sources as (
-    select c.candidate_id,btrim(coalesce(c.channel,'')) as channel from report_candidates c
+  ), authorized_stage_activity as (
+    select l.candidate_id,l.recruitment_process,l.result,
+      case when p_channel<>'all' or l.channel in ('Facebook','JobThai','JobTopGun','JobsDB','JobBKK','LinkedIn','Walk-in','Referral','Others') then l.channel else 'Unknown' end as channel
+    from group_scoped_logs l
+    join readable_log_applications a using(application_id)
+  ), stage_counts as materialized (
+    -- The report projects counts only. Aggregate candidate membership once for the funnel and sources.
+    select recruitment_process as stage,channel,
+      count(distinct candidate_id) filter(where result=1)::int as passed,
+      count(distinct candidate_id) filter(where recruitment_process='Phone Screen')::int as resumed
+    from authorized_stage_activity
+    group by grouping sets ((recruitment_process,channel),(recruitment_process))
   ),
   hire_rows as (
     select o.offer_id,o.candidate_id,btrim(coalesce(c.channel,'')) as channel,o.accepted_date,
@@ -719,7 +710,7 @@ with report_candidates as materialized (
     select case when p_channel<>'all' then p_channel when x.label in ('Facebook','JobThai','JobTopGun','JobsDB','JobBKK','LinkedIn','Walk-in','Referral','Others') then x.label else 'Unknown' end as label,
       case when x.label='Facebook' then 'channel_fb' when x.label='JobThai' then 'channel_jobthai' when x.label='JobTopGun' then 'channel_jobtopgun' when x.label='JobsDB' then 'channel_jobdb' when x.label='JobBKK' then 'channel_jobbkk' when x.label='LinkedIn' then 'channel_linkedin' when x.label='Walk-in' then 'channel_walkin' when x.label='Referral' then 'channel_referral' when x.label='Others' then 'channel_others' else 'unknown' end as key,
       coalesce(sum(s.applicants),0)::int as applicants,
-      (select count(*)::int from stage_values v where (p_channel<>'all' and v.channel=p_channel or p_channel='all' and (case when btrim(coalesce(v.channel,'')) in ('Facebook','JobThai','JobTopGun','JobsDB','JobBKK','LinkedIn','Walk-in','Referral','Others') then btrim(v.channel) else 'Unknown' end)=x.label) and v.recruitment_process='Phone Screen' and v.result=1 and v.passed=1) as phone,
+      coalesce((select t.passed from stage_counts t where t.stage='Phone Screen' and t.channel=x.label),0) as phone,
       (select count(*)::int from hire_rows h where h.hire_rank=1 and (case when p_channel<>'all' then h.channel when h.channel in ('Facebook','JobThai','JobTopGun','JobsDB','JobBKK','LinkedIn','Walk-in','Referral','Others') then h.channel else 'Unknown' end)=x.label) as hired
     from (select unnest(case when p_channel='all' then array['Facebook','JobThai','JobTopGun','JobsDB','JobBKK','LinkedIn','Walk-in','Referral','Others','Unknown'] else array[p_channel] end) as label) x
     left join source_channel_rows s on (p_channel='all' and s.label=x.label or p_channel<>'all' and s.label=p_channel)
@@ -729,34 +720,16 @@ with report_candidates as materialized (
   ), funnel_counts as (
     select fs.stage,fs.ordinal,
       case when fs.stage='applicants' then coalesce((select sum(applicants) from channel_rows),0)::int
-           when fs.stage='Resume Screening' then (select count(*)::int from (select distinct v.candidate_id from stage_values v where v.recruitment_process='Phone Screen' and v.resume=1) z)
-           else (select count(*)::int from stage_values v where v.recruitment_process=fs.stage and v.result=1 and v.passed=1) end as count
+           when fs.stage='Resume Screening' then coalesce(t.resumed,0)
+           else coalesce(t.passed,0) end as count
     from funnel_stages fs
+    left join stage_counts t on t.channel is null and t.stage=case when fs.stage='Resume Screening' then 'Phone Screen' else fs.stage end
   ), funnel_json as (
     select coalesce(jsonb_agg(jsonb_build_object('key',stage,'label',stage,'count',count,'conversionRate',case when previous_count>0 then count::numeric/previous_count else null end,'yieldRate',case when applicant_count>0 then count::numeric/applicant_count else null end,'barRatio',case when applicant_count>0 then least(count::numeric/applicant_count,1) else null end,'segments',segments) order by ordinal),'[]'::jsonb) as rows
     from (select f.*,lag(count) over(order by ordinal) as previous_count,first_value(count) over(order by ordinal) as applicant_count,
-      (select coalesce(jsonb_agg(jsonb_build_object('key',c.key,'label',c.label,'count',case when f.stage='applicants' then c.applicants when f.stage='Resume Screening' then (select count(distinct v.candidate_id)::int from stage_values v where v.recruitment_process='Phone Screen' and v.resume=1 and (case when p_channel<>'all' then v.channel when v.channel in ('Facebook','JobThai','JobTopGun','JobsDB','JobBKK','LinkedIn','Walk-in','Referral','Others') then v.channel else 'Unknown' end)=c.label) else (select count(*)::int from stage_values v where v.recruitment_process=f.stage and v.result=1 and v.passed=1 and (case when p_channel<>'all' then v.channel when v.channel in ('Facebook','JobThai','JobTopGun','JobsDB','JobBKK','LinkedIn','Walk-in','Referral','Others') then v.channel else 'Unknown' end)=c.label) end,'color',case c.key when 'channel_fb' then '#3B6FE8' when 'channel_jobthai' then '#F28C45' when 'channel_jobtopgun' then '#31B978' when 'channel_jobdb' then '#7666E4' when 'channel_jobbkk' then '#E76683' when 'channel_linkedin' then '#26A6C6' when 'channel_walkin' then '#23B4A4' when 'channel_referral' then '#B477D3' when 'channel_others' then '#70829A' else '#94A3B8' end) order by case c.key when 'channel_fb' then 1 when 'channel_jobthai' then 2 when 'channel_jobtopgun' then 3 when 'channel_jobdb' then 4 when 'channel_jobbkk' then 5 when 'channel_linkedin' then 6 when 'channel_walkin' then 7 when 'channel_referral' then 8 when 'channel_others' then 9 else 10 end),'[]'::jsonb) from channel_rows c) as segments
+      (select coalesce(jsonb_agg(jsonb_build_object('key',c.key,'label',c.label,'count',case when f.stage='applicants' then c.applicants when f.stage='Resume Screening' then coalesce(t.resumed,0) else coalesce(t.passed,0) end,'color',case c.key when 'channel_fb' then '#3B6FE8' when 'channel_jobthai' then '#F28C45' when 'channel_jobtopgun' then '#31B978' when 'channel_jobdb' then '#7666E4' when 'channel_jobbkk' then '#E76683' when 'channel_linkedin' then '#26A6C6' when 'channel_walkin' then '#23B4A4' when 'channel_referral' then '#B477D3' when 'channel_others' then '#70829A' else '#94A3B8' end) order by case c.key when 'channel_fb' then 1 when 'channel_jobthai' then 2 when 'channel_jobtopgun' then 3 when 'channel_jobdb' then 4 when 'channel_jobbkk' then 5 when 'channel_linkedin' then 6 when 'channel_walkin' then 7 when 'channel_referral' then 8 when 'channel_others' then 9 else 10 end),'[]'::jsonb) from channel_rows c left join stage_counts t on t.channel=c.label
+        and t.stage=case when f.stage='Resume Screening' then 'Phone Screen' else f.stage end) as segments
       from funnel_counts f) q
-  ), stage_flags as (
-    select unnest(array['Facebook','JobThai','JobTopGun','JobsDB','JobBKK','LinkedIn','Walk-in','Referral','Others']) as channel,unnest(array['applicants_fb','applicants_jobthai','applicants_jobtopgun','applicants_jobdb','applicants_jobbkk','applicants_linkedin','applicants_walkin','applicants_referral','applicants_others']) as count_column
-  ), movement as (
-    select 'Week Start'::text as waterfall_category,e.site,coalesce(e.request_type,'New') as request_type,e.open_at_start::int as vacancy_count,0::int as filled_in_sla,0::int as filled_sla_unknown from eligible e where e.opened_date<p_start and e.open_at_start>0
-    union all
-    select 'Open',e.site,coalesce(e.request_type,'New'),e.head_count,0,0 from eligible e where e.opened_date between p_start and p_end
-    union all
-    select 'Filled',e.site,coalesce(e.request_type,'New'),-1,case when sla.sla_result is true then 1 else 0 end,case when sla.sla_result is null then 1 else 0 end
-    from app_private.report_offers o join eligible e on e.doc_id=o.doc_id
-    cross join lateral (select (select max((no_show.start_confirmed_at at time zone 'UTC')::date) from app_private.report_offers no_show where no_show.doc_id=e.doc_id and no_show.start_confirmation='did_not_start' and (no_show.start_confirmed_at at time zone 'UTC')::date<=o.accepted_date) as restart) restart
-    cross join lateral (select case when btrim(coalesce(e.level,'')) !~* '^L?(0|[1-9]|1[0-4])$' then null when coalesce(restart.restart,e.pr_approved_date)>o.accepted_date then null when o.accepted_date-coalesce(restart.restart,e.pr_approved_date)<=case when substring(btrim(e.level) from '([0-9]+)$')::int<=6 then 30 when substring(btrim(e.level) from '([0-9]+)$')::int<=9 then 45 else 60 end then true else false end as sla_result) sla
-    where o.accepted_date between p_start and p_end and e.period_status<>'cancel'
-    union all
-    select 'Open',e.site,coalesce(e.request_type,'New'),1,0,0 from app_private.report_offers o join eligible e on e.doc_id=o.doc_id and e.period_status<>'cancel' where o.start_confirmation='did_not_start' and (o.start_confirmed_at at time zone 'UTC')::date between p_start and p_end
-  ), waterfall_base as (
-    select waterfall_category,site,request_type,sum(vacancy_count)::int as vacancy_count,sum(filled_in_sla)::int as filled_in_sla,sum(filled_sla_unknown)::int as filled_sla_unknown from movement group by waterfall_category,site,request_type
-  ), waterfall_all as (
-    select * from waterfall_base union all select 'Total',site,request_type,sum(vacancy_count)::int,sum(filled_in_sla)::int,sum(filled_sla_unknown)::int from waterfall_base group by site,request_type
-  ), waterfall_json as (
-    select coalesce(jsonb_agg(jsonb_build_object('waterfall_category',waterfall_category,'site',site,'request_type',request_type,'vacancy_count',vacancy_count,'filledInSla',filled_in_sla,'filledSlaUnknown',filled_sla_unknown) order by site,request_type,case waterfall_category when 'Week Start' then 1 when 'Open' then 2 when 'Filled' then 3 else 4 end),'[]'::jsonb) as rows from waterfall_all
   ), reassignment_json as (
     select jsonb_build_object('in',count(*) filter(where a.group_id in (select group_id from group_docs))::int,'out',count(*) filter(where a.from_group_id in (select group_id from group_docs))::int) as values
     from app_private.report_candidate_application_assignments a where a.from_group_id is not null and app_private.can_read_application(a.application_id) and (a.started_at at time zone 'Asia/Bangkok')::date between p_start and p_end
@@ -769,8 +742,8 @@ with report_candidates as materialized (
       ) raw_options group by channel
     ) o
   )
-  select jsonb_build_object('range',jsonb_build_object('start',p_start,'end',p_end),'reassignments',r.values,'funnelRows',f.rows,'sourceRows',coalesce((select jsonb_agg(jsonb_build_object('key',key,'label',label,'color',case key when 'channel_fb' then '#3B6FE8' when 'channel_jobthai' then '#F28C45' when 'channel_jobtopgun' then '#31B978' when 'channel_jobdb' then '#7666E4' when 'channel_jobbkk' then '#E76683' when 'channel_linkedin' then '#26A6C6' when 'channel_walkin' then '#23B4A4' when 'channel_referral' then '#B477D3' when 'channel_others' then '#70829A' else '#94A3B8' end,'applicants',applicants,'phone',phone,'hired',hired) order by applicants desc,case key when 'channel_fb' then 1 when 'channel_jobthai' then 2 when 'channel_jobtopgun' then 3 when 'channel_jobdb' then 4 when 'channel_jobbkk' then 5 when 'channel_linkedin' then 6 when 'channel_walkin' then 7 when 'channel_referral' then 8 when 'channel_others' then 9 else 10 end) from channel_rows where applicants+phone+hired>0),'[]'::jsonb),'waterfallRows',w.rows,'channelOptions',o.options)
-from reassignment_json r cross join funnel_json f cross join waterfall_json w cross join options_json o;
+  select jsonb_build_object('range',jsonb_build_object('start',p_start,'end',p_end),'reassignments',r.values,'funnelRows',f.rows,'sourceRows',coalesce((select jsonb_agg(jsonb_build_object('key',key,'label',label,'color',case key when 'channel_fb' then '#3B6FE8' when 'channel_jobthai' then '#F28C45' when 'channel_jobtopgun' then '#31B978' when 'channel_jobdb' then '#7666E4' when 'channel_jobbkk' then '#E76683' when 'channel_linkedin' then '#26A6C6' when 'channel_walkin' then '#23B4A4' when 'channel_referral' then '#B477D3' when 'channel_others' then '#70829A' else '#94A3B8' end,'applicants',applicants,'phone',phone,'hired',hired) order by applicants desc,case key when 'channel_fb' then 1 when 'channel_jobthai' then 2 when 'channel_jobtopgun' then 3 when 'channel_jobdb' then 4 when 'channel_jobbkk' then 5 when 'channel_linkedin' then 6 when 'channel_walkin' then 7 when 'channel_referral' then 8 when 'channel_others' then 9 else 10 end) from channel_rows where applicants+phone+hired>0),'[]'::jsonb),'channelOptions',o.options)
+from reassignment_json r cross join funnel_json f cross join options_json o;
 $$;
 revoke all on function app_private.dashboard_pipeline_summary_data_v1(date,date,text,jsonb,text) from public,anon,authenticated;
 grant execute on function app_private.dashboard_pipeline_summary_data_v1(date,date,text,jsonb,text) to authenticated;
@@ -819,11 +792,10 @@ end;
 $$;
 revoke all on function app_private.dashboard_company_waterfall_v1(date,date,text,jsonb) from public,anon,authenticated;
 grant execute on function app_private.dashboard_company_waterfall_v1(date,date,text,jsonb) to authenticated;
-create or replace function public.app_dashboard_pipeline_summary_v1(
+create or replace function public.app_dashboard_pipeline_summary_v2(
   p_start date, p_end date, p_period text, p_scope jsonb default '{}'::jsonb, p_channel text default 'all'
 ) returns jsonb
 language plpgsql stable security invoker set search_path = '' as $$
-declare v_result jsonb;
 begin
   if auth.uid() is null or not exists(select 1 from public.profiles where id=auth.uid()) or not app_private.is_recruitment_reader() then raise exception 'RECRUITMENT_READ_NOT_AUTHORIZED'; end if;
   if p_start is null or p_end is null or p_start>p_end or p_period not in ('mtd','ytd','pim','custom') then raise exception 'REPORT_RANGE_INVALID'; end if;
@@ -835,7 +807,18 @@ begin
     or (p_scope ? 'priorityOnly' and jsonb_typeof(p_scope->'priorityOnly')<>'boolean')
     or exists(select 1 from unnest(array['sites','departments','levels']) k where p_scope ? k and jsonb_typeof(p_scope->k)<>'array')
     or exists(select 1 from unnest(array['sites','departments','levels']) k cross join lateral jsonb_array_elements(case when jsonb_typeof(p_scope->k)='array' then p_scope->k else '[]'::jsonb end) x where jsonb_typeof(x)<>'string') then raise exception 'PIPELINE_SCOPE_INVALID'; end if;
-  v_result:=app_private.dashboard_pipeline_summary_data_v1(p_start,p_end,p_period,coalesce(p_scope,'{}'::jsonb),p_channel);
+  return app_private.dashboard_pipeline_summary_data_v1(p_start,p_end,p_period,coalesce(p_scope,'{}'::jsonb),p_channel);
+end; $$;
+revoke all on function public.app_dashboard_pipeline_summary_v2(date,date,text,jsonb,text) from public,anon,authenticated;
+grant execute on function public.app_dashboard_pipeline_summary_v2(date,date,text,jsonb,text) to authenticated;
+
+create or replace function public.app_dashboard_pipeline_summary_v1(
+  p_start date, p_end date, p_period text, p_scope jsonb default '{}'::jsonb, p_channel text default 'all'
+) returns jsonb
+language plpgsql stable security invoker set search_path = '' as $$
+declare v_result jsonb;
+begin
+  v_result:=public.app_dashboard_pipeline_summary_v2(p_start,p_end,p_period,p_scope,p_channel);
   v_result:=jsonb_set(v_result,'{waterfallRows}',app_private.dashboard_company_waterfall_v1(p_start,p_end,p_period,coalesce(p_scope,'{}'::jsonb)));
   return v_result;
 end; $$;
