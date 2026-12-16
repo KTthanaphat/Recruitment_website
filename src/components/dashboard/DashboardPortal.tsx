@@ -58,8 +58,9 @@ const copy = {
   th: { title: "แดชบอร์ด", filters: "ตัวกรองร่วมของแดชบอร์ด", period: "ช่วงรายงาน", month: "เดือนรายงาน", start: "วันที่เริ่มต้น", end: "วันที่สิ้นสุด", site: "สถานที่", department: "ฝ่าย", level: "ระดับงาน", all: "ทั้งหมด", pic: "ผู้รับผิดชอบ", priority: "เฉพาะคำขอสำคัญ", reset: "รีเซ็ตตัวกรองแดชบอร์ด", removed: "นำตัวเลือกที่ไม่อยู่ในขอบเขตสถานที่ปัจจุบันออกแล้ว", invalid: "เลือกวันที่เริ่มต้นและสิ้นสุดที่ถูกต้อง วันที่เริ่มต้นต้องไม่เกินวันที่สิ้นสุด", report: "รายงาน", unsupported: "รายงานนี้ไม่ใช้ตัวกรอง:", previousYear: "ปีก่อนหน้า", nextYear: "ปีถัดไป", pim: "ผลการดำเนินงานในเดือน", custom: "กำหนดช่วงเอง", scope: "ขอบเขตที่ใช้" }
 };
 
-export function DashboardPortal({ language, data, requisitions, offers, candidateOffers, globalSite, globalOwner, globalPriorityOnly, onOpenCandidate, onOpenRequisition, refreshKey = 0, reports = DASHBOARD_REPORTS }: {
+export function DashboardPortal({ language, data, requisitions, offers, candidateOffers, globalSite, globalOwner, globalPriorityOnly, accessScope, onOpenCandidate, onOpenRequisition, refreshKey = 0, reports = DASHBOARD_REPORTS }: {
   language: Language; data: DashboardData; requisitions: EnrichedRequisition[]; offers: EnrichedOffer[]; candidateOffers: Offer[];
+  accessScope: string;
   globalSite: string; globalOwner: string; globalPriorityOnly: boolean; reports?: readonly DashboardReportDefinition[];
   onOpenCandidate?: (id: string, applicationId?: string) => void; onOpenRequisition?: (row: DashboardRequisitionReference) => Promise<boolean>;
   refreshKey?: number;
@@ -107,15 +108,15 @@ export function DashboardPortal({ language, data, requisitions, offers, candidat
   }, [preferences, ready, sessionKey]);
   const profileKey = `${data.profile?.id ?? ""}:${data.profile?.role ?? ""}:${data.profile?.site ?? ""}:${data.profile?.updated_at ?? ""}`;
   const headerOptionScope = { headerSite: globalSite, headerPic: globalOwner, priorityOnly: globalPriorityOnly };
-  const optionKey = JSON.stringify([profileKey, headerOptionScope, preferences.sites]);
+  const optionKey = JSON.stringify([accessScope, headerOptionScope, preferences.sites]);
   useEffect(() => {
     if (!ready || !supabase) return;
     let cancelled = false; setFilterOptionsError(false);
-    loadDashboardFilterOptions(supabase, { ...headerOptionScope, sites: preferences.sites }, profileKey)
+    loadDashboardFilterOptions(supabase, { ...headerOptionScope, sites: preferences.sites }, accessScope)
       .then(result => { if (!cancelled) setFilterOptions({ key: optionKey, ...result }); })
       .catch(() => { if (!cancelled) setFilterOptionsError(true); });
     return () => { cancelled = true; };
-  }, [ready, supabase, globalSite, globalOwner, globalPriorityOnly, preferences.sites, profileKey, optionKey]);
+  }, [ready, supabase, globalSite, globalOwner, globalPriorityOnly, preferences.sites, accessScope, optionKey]);
   const filterOptions = filterOptionsState?.key === optionKey ? filterOptionsState : null;
   const sites = useMemo(() => orderedReportSites(filterOptions?.sites ?? []), [filterOptions?.sites]);
   const departments = filterOptions?.departments ?? [];
@@ -136,16 +137,17 @@ export function DashboardPortal({ language, data, requisitions, offers, candidat
   const riskRange = dashboardReportRange(preferences, today, riskReportDefinition?.filters ?? []);
   const pipelineScope = useMemo(() => ({ headerSite: globalSite, headerPic: globalOwner, priorityOnly: globalPriorityOnly, sites: preferences.sites, departments: preferences.departments, levels: preferences.levels }), [globalSite, globalOwner, globalPriorityOnly, preferences.sites, preferences.departments, preferences.levels]);
   const needsPipelineSummary = preferences.tab === "pipeline" && preferences.pipelineSubview === "overview";
-  const pipelineSummaryKey = JSON.stringify([profileKey, pipelineRange.start, pipelineRange.end, preferences.period, pipelineScope, preferences.funnelChannel]);
+  const pipelineSummaryKey = JSON.stringify([accessScope, pipelineRange.start, pipelineRange.end, preferences.period, pipelineScope, preferences.funnelChannel]);
   useEffect(() => {
     if (!ready || !needsPipelineSummary || !pipelineRange.valid) return;
     if (!supabase) { setPipelineSummaryState({ key: pipelineSummaryKey, status: "error" }); return; }
-    let cancelled = false; setPipelineSummaryState(previous => ({ key: pipelineSummaryKey, status: "loading", value: previous?.key === pipelineSummaryKey ? previous.value : undefined }));
-    loadPipelineSummary(supabase, { start: pipelineRange.start, end: pipelineRange.end, period: preferences.period, scope: pipelineScope, channel: preferences.funnelChannel, profileKey, refreshKey: refreshKey + pipelineRetry })
-      .then(value => { if (!cancelled) setPipelineSummaryState({ key: pipelineSummaryKey, status: "ready", value }); })
-      .catch(() => { if (!cancelled) setPipelineSummaryState({ key: pipelineSummaryKey, status: "error" }); });
-    return () => { cancelled = true; };
-  }, [ready, needsPipelineSummary, preferences.tab, preferences.pipelineSubview, preferences.performanceSubview, preferences.period, preferences.funnelChannel, pipelineRange.start, pipelineRange.end, pipelineRange.valid, pipelineScope, pipelineSummaryKey, profileKey, refreshKey, pipelineRetry]);
+    const controller = new AbortController();
+    setPipelineSummaryState(previous => ({ key: pipelineSummaryKey, status: "loading", value: previous?.key === pipelineSummaryKey ? previous.value : undefined }));
+    loadPipelineSummary(supabase, { start: pipelineRange.start, end: pipelineRange.end, period: preferences.period, scope: pipelineScope, channel: preferences.funnelChannel, profileKey: accessScope, refreshKey, signal: controller.signal })
+      .then(value => { if (!controller.signal.aborted) setPipelineSummaryState({ key: pipelineSummaryKey, status: "ready", value }); })
+      .catch(() => { if (!controller.signal.aborted) setPipelineSummaryState({ key: pipelineSummaryKey, status: "error" }); });
+    return () => controller.abort();
+  }, [ready, supabase, needsPipelineSummary, preferences.period, preferences.funnelChannel, pipelineRange.start, pipelineRange.end, pipelineRange.valid, pipelineScope, pipelineSummaryKey, accessScope, refreshKey, pipelineRetry]);
   const riskPriorRange = previousPerformanceRange(preferences.period, { start: riskRange.start, end: riskRange.end < today ? riskRange.end : today });
   const riskTrendDates = useMemo(() => riskRange.valid ? observationDates(riskRange.start, riskRange.end < today ? riskRange.end : today) : [], [riskRange.start, riskRange.end, riskRange.valid, today]);
   const riskSummaryKey = JSON.stringify([profileKey, riskRange.start, riskRange.end, riskPriorRange, pipelineScope, riskTrendDates]);

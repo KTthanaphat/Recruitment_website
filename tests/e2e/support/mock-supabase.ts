@@ -13,7 +13,6 @@ import { buildVacancyRiskReport, riskGroups, riskGroupKey, riskRowMatches } from
 import { buildStageBottleneckReport } from "../../../src/lib/stage-bottleneck-report";
 import { buildPerformanceReport, previousPerformanceRange } from "../../../src/lib/recruitment-performance";
 import { buildPipelineReport } from "../../../src/lib/pipeline-report";
-import { requisitionSnapshotAt } from "../../../src/lib/dashboard-report-eligibility";
 import { formatRecruitmentId } from "../../../src/lib/format";
 import { buildLegacyWelcomeSummary } from "./legacy-welcome-summary";
 import type { DashboardData, Language, Role } from "../../../src/types/recruitment";
@@ -225,19 +224,10 @@ export async function installMockSupabase(page: Page, options: MockSupabaseOptio
       const summary=(start:string,end:string)=>{const requisitions=reportRequisitions(),report=buildPerformanceReport(data,requisitions,enrichOffers(data),{start,end},reportPeriod,String(reportScope.headerSite??""),"");return {range:{start,end},metrics:report.metrics,cells:report.cells,sites:report.sites};};
       await json(route,{current:summary(String(body?.p_start),String(body?.p_end)),prior:summary(String(body?.p_prior_start),String(body?.p_prior_end)),priorRange:{start:String(body?.p_prior_start),end:String(body?.p_prior_end)}});return;
     }
-    if(endpoint==="app_dashboard_pipeline_summary_v1") {
+    if(endpoint==="app_dashboard_pipeline_summary_v1"||endpoint==="app_dashboard_pipeline_summary_v2") {
       rpcCalls.push({endpoint,payload:{...body}});
       const start=String(body?.p_start),end=String(body?.p_end),channel=String(body?.p_channel??"all"),requisitions=reportRequisitions(),report=buildPipelineReport(data,enrichOffers(data),requisitions,{start,end,valid:Boolean(start&&end&&start<=end)},reportPeriod,Array.isArray(reportScope.levels)?reportScope.levels as never[]:[],channel,language??"en");
-      const waterfallRows: Array<{waterfall_category:string;site:string;request_type:string;vacancy_count:number;filledInSla:number;filledSlaUnknown:number}> = [];
-      const before=new Date(`${start}T00:00:00Z`);before.setUTCDate(before.getUTCDate()-1);const openingDate=before.toISOString().slice(0,10);
-      for(const req of report.requisitions){const opened=String(req.pr_approved_date??req.created_at??"").slice(0,10),opening=requisitionSnapshotAt(data,req,openingDate).remaining,closing=requisitionSnapshotAt(data,req,end).remaining;
-        if(opened&&opened<start&&opening>0)waterfallRows.push({waterfall_category:"Week Start",site:req.site,request_type:req.request_type??"New",vacancy_count:opening,filledInSla:0,filledSlaUnknown:0});
-        if(opened&&opened>=start&&opened<=end)waterfallRows.push({waterfall_category:"Open",site:req.site,request_type:req.request_type??"New",vacancy_count:req.head_count,filledInSla:0,filledSlaUnknown:0});
-        const contribution=buildPerformanceReport(data,[req],enrichOffers(data),{start,end},reportPeriod).requisitionContributions[0];
-        if(contribution?.filled)waterfallRows.push({waterfall_category:"Filled",site:req.site,request_type:req.request_type??"New",vacancy_count:-contribution.filled,filledInSla:contribution.onTime,filledSlaUnknown:contribution.unknownSla});
-        waterfallRows.push({waterfall_category:"Total",site:req.site,request_type:req.request_type??"New",vacancy_count:closing,filledInSla:0,filledSlaUnknown:0});
-      }
-      await json(route,{range:{start,end},reassignments:report.reassignments,funnelRows:report.funnelRows,sourceRows:report.sourceRows,waterfallRows,channelOptions:[...SOURCING_CHANNELS.map(row=>row.label),"Unknown"]});return;
+      await json(route,{range:{start,end},reassignments:report.reassignments,funnelRows:report.funnelRows,sourceRows:report.sourceRows,...(endpoint==="app_dashboard_pipeline_summary_v1"?{waterfallRows:[]}:{}),channelOptions:[...SOURCING_CHANNELS.map(row=>row.label),"Unknown"]});return;
     }
     if(endpoint==="app_dashboard_risk_summary_v1") {
       rpcCalls.push({endpoint,payload:{...body}});

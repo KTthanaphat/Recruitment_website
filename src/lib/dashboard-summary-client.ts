@@ -323,7 +323,6 @@ export type PipelineSummary = {
   reassignments: { in: number; out: number };
   funnelRows: PipelineFunnelRow[];
   sourceRows: SourceEffectivenessRow[];
-  waterfallRows: { waterfall_category: string; site: string; request_type: string; vacancy_count: number; filledInSla: number; filledSlaUnknown: number; reopened?: number }[];
   channelOptions: string[];
 };
 
@@ -383,7 +382,7 @@ export type ActiveRequisitionReportPage = {
   hasMore: boolean;
   nextCursor: { value: string; id: string } | null;
   asOf: string;
-  waterfallRows: PipelineSummary["waterfallRows"] | null;
+  waterfallRows: { waterfall_category: string; site: string; request_type: string; vacancy_count: number; filledInSla: number; filledSlaUnknown: number; reopened?: number }[] | null;
   historyIncomplete: boolean;
 };
 export type ActiveRequisitionReportCriteria={filters:Record<string,string>;search:string;sortKey:string|null;sortDirection:"asc"|"desc"|null};
@@ -460,22 +459,23 @@ export async function loadBottleneckSummary(client: SupabaseClient,input:{start:
 }
 
 export async function loadPipelineSummary(client: SupabaseClient, input: {
-  start: string; end: string; period: string; scope: DashboardSummaryScope; channel: string; profileKey: string; refreshKey?: number;
+  start: string; end: string; period: string; scope: DashboardSummaryScope; channel: string; profileKey: string; refreshKey?: number; signal?: AbortSignal;
 }): Promise<PipelineSummary> {
   const namespace = await cacheNamespace(client, input.profileKey);
   const key = JSON.stringify(["pipeline", namespace, input.start, input.end, input.period, input.scope, input.channel, input.refreshKey ?? 0]);
-  return memo(client, key, async () => {
-    const { data, error } = await client.rpc("app_dashboard_pipeline_summary_v1", {
+  return leaseDashboardRead(client, key, input.signal, async signal => {
+    const call = client.rpc("app_dashboard_pipeline_summary_v2", {
       p_start: input.start, p_end: input.end, p_period: input.period, p_scope: input.scope, p_channel: input.channel
     });
+    const { data, error } = await (typeof call.abortSignal === "function" ? call.abortSignal(signal) : call);
     if (error) throw new Error(error.message);
     const result = data as PipelineSummary | null;
-    if (!result || !Array.isArray(result.funnelRows) || !Array.isArray(result.sourceRows) || !Array.isArray(result.waterfallRows) || !Array.isArray(result.channelOptions) || !result.reassignments) {
+    if (!result || !Array.isArray(result.funnelRows) || !Array.isArray(result.sourceRows) || !Array.isArray(result.channelOptions) || !result.reassignments) {
       throw new Error("Pipeline summary response is incomplete");
     }
     if (Object.hasOwn(result, "stageRecords") || Object.hasOwn(result, "hireRecords") || Object.hasOwn(result, "sourcingRecords")) throw new Error("Pipeline screen response contains contribution ledgers");
     return result;
-  });
+  }, 0);
 }
 export function validPerformanceSummaryCell(value: unknown): value is PerformanceCell {
   if (!value || typeof value !== "object") return false;
