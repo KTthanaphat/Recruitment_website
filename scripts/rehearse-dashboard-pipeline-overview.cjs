@@ -119,13 +119,21 @@ async function main() {
     await db.exec("reset role");
     const optimization = readMigration("20261216024121_dashboard_pipeline_range_aggregation.sql");
     const schema = fs.readFileSync(path.join(root, "supabase/schemas/61_dashboard_summaries.sql"), "utf8").replaceAll("\r\n", "\n");
-    assert.equal(functionDefinition(schema, "app_private.dashboard_pipeline_summary_data_v1"), functionDefinition(optimization, "app_private.dashboard_pipeline_summary_data_v1"));
+    assert.equal(functionDefinition(schema, "app_private.dashboard_pipeline_summary_data_v1"), functionDefinition(readMigration("20261217045302_pipeline_timeout_links.sql").replaceAll("\r\n","\n"), "app_private.dashboard_pipeline_summary_data_v1"));
     await db.exec(optimization);
     for (const [index, [profile, params]] of cases.entries()) {
       await useProfile(profile);
       const { waterfallRows, ...overview } = before[index];
       assert.deepEqual(await read("v2", params), overview, "Range optimization parity for case " + index);
       assert.deepEqual(await read("v1", params), before[index], "Legacy parity after range optimization for case " + index);
+    }
+    await db.exec("reset role");
+    await db.exec(readMigration("20261217045302_pipeline_timeout_links.sql"));
+    for (const [index, [profile, params]] of cases.entries()) {
+      await useProfile(profile);
+      const { waterfallRows, ...overview } = before[index];
+      assert.deepEqual(await read("v2", params), overview, "Timeout fix parity for case " + index);
+      assert.deepEqual(await read("v1", params), before[index], "Legacy timeout fix parity for case " + index);
     }
     const afterTiming = await benchmark();
     await assert.rejects(read("v2", ["2026-10-31", "2026-10-01", "custom", "{}", "all"]), /REPORT_RANGE_INVALID/);

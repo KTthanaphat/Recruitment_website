@@ -675,12 +675,18 @@ with report_candidates as materialized (
       and l.recruitment_process in ('Phone Screen','HR Interview','Line Interview','Test','Reference Check','Offer')
       and (l.result=1 or l.recruitment_process='Phone Screen')
       and (case when l.result=1 then coalesce(l.outcome_date,l.log_date) else l.log_date end) between p_start and p_end
+  ), relevant_assignments as materialized (
+    select a.assignment_id,a.application_id,a.group_id from app_private.report_candidate_application_assignments a
+    where a.assignment_id in (select entry_assignment_id from date_scoped_logs union select outcome_assignment_id from date_scoped_logs)
+  ), relevant_documents as materialized (
+    select dg.doc_group_id,dg.group_id from app_private.report_document_groups dg
+    where dg.doc_group_id in (select doc_group_id from report_candidates where doc_group_id is not null)
   ), group_scoped_logs as materialized (
     select l.application_id,l.candidate_id,l.recruitment_process,l.result,btrim(coalesce(c.channel,'')) as channel
     from date_scoped_logs l
     join report_candidates c on c.candidate_id=l.candidate_id
-    left join app_private.report_candidate_application_assignments a on a.assignment_id=case when l.result is null then l.entry_assignment_id else l.outcome_assignment_id end and (l.application_id is null or a.application_id=l.application_id)
-    left join app_private.report_document_groups dg on dg.doc_group_id=c.doc_group_id
+    left join relevant_assignments a on a.assignment_id=case when l.result is null then l.entry_assignment_id else l.outcome_assignment_id end and (l.application_id is null or a.application_id=l.application_id)
+    left join relevant_documents dg on dg.doc_group_id=c.doc_group_id
     where (p_channel='all' or btrim(coalesce(c.channel,''))=p_channel)
       and coalesce(a.group_id,c.group_id,dg.group_id) in (select group_id from group_docs)
   ), readable_log_applications as materialized (

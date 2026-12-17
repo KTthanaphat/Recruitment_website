@@ -41,6 +41,8 @@ Regression: `node scripts/rehearse-repeat-round-dates.cjs tests/db/fixtures/repe
 
 ## Dashboard summaries
 
+Production migration 20261217045302_pipeline_timeout_links.sql materializes authorized assignment and document links for Pipeline summaries. The custom range 2025-11-01 through 2026-10-31 passed production administrator and recruiter output parity, and the administrator read completed under the eight-second timeout.
+
 Pipeline & Sources Overview uses `app_dashboard_pipeline_summary_v2`, which returns the scoped funnel, sources, reassignments, and channel options. Version 1 also returns the company waterfall. Production project `sawiklexaafczfmzqhnr` applied the Pipeline Overview migration as version `20261216043257` and the range aggregation migration as version `20261216043303`. The same migrations were recorded in develop as `20261216024102` and `20261216024121`. The follow-up migration `20261216024121_dashboard_pipeline_range_aggregation.sql` aggregates authorized stage history once for all funnel rows and channels. Run `node scripts/rehearse-dashboard-pipeline-overview.cjs` for disposable SQL parity and custom-range timings.
 
 The period-end migration `20261122151557_dashboard_period_end_start_confirmation.sql` adds the Active Requisitions v2 page and extends Performance v1. Supabase recorded the production application as version `20261122155733` under the same migration name. The develop project was inactive on 22 November 2026 and this migration remains pending there. See [reporting behavior](../../docs/WEBSITE_STRUCTURE.md#period-end-requisition-and-start-reporting) and [synthetic SQL rehearsal](../../scripts/rehearse-dashboard-period-end.cjs).
