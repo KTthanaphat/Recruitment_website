@@ -19,7 +19,7 @@ begin
   ), authorized_logs as materialized (
     select l.* from app_private.report_recruitment_logs l join authorized_candidates c on c.candidate_id=l.candidate_id
       left join authorized_applications a on a.application_id=l.application_id
-    where l.superseded_at is null and l.superseded_by_stage_instance_id is null
+    where ((l.superseded_at is null and l.superseded_by_stage_instance_id is null) or l.pipeline_reversed)
       and l.recruitment_process in ('Phone Screen','HR Interview','Line Interview','Test','Reference Check','Offer')
       and (l.application_id is null or a.application_id is not null)
   ), direct_rows as (
@@ -73,9 +73,9 @@ begin
     ), scoped_offers as materialized (
       select o.* from app_private.report_offers o where exists(select 1 from scoped_req r where r.doc_id=o.doc_id)
     ), terminal_events as materialized (
-      select t.application_id,case when t.recruitment_process in ('Rejected','Withdrawn') or t.stage_instance_id is null then t.log_date else t.outcome_date end terminal_date
+      select t.application_id,case when t.recruitment_process in ('Rejected','Withdrawn') or t.stage_instance_id is null then t.log_date else t.outcome_date end terminal_date,t.superseded_at reversed_at
       from app_private.report_recruitment_logs t join authorized_applications a on a.application_id=t.application_id join authorized_candidates c on c.candidate_id=t.candidate_id
-      where t.superseded_at is null and t.superseded_by_stage_instance_id is null and (t.recruitment_process in ('Rejected','Withdrawn') or t.result=0)
+      where ((t.superseded_at is null and t.superseded_by_stage_instance_id is null) or t.pipeline_reversed) and (t.recruitment_process in ('Rejected','Withdrawn') or t.result=0)
     ), accepted_apps as materialized (
       select o.application_id,o.accepted_date from app_private.report_offers o where o.application_id is not null and o.accepted_date<=v_as_of and o.start_confirmation is distinct from 'did_not_start'
     ), windows as (
@@ -121,12 +121,14 @@ begin
       from app_context c left join open_req r on r.group_id=c.group_id group by c.application_id,c.candidate_id,c.name,c.group_id
     ), ranked_attempts as materialized (
       select a.*,count(*) filter(where a.outcome_date is null or a.outcome_date>w.as_of) over(partition by a.application_id)::integer unresolved_count,
-        row_number() over(partition by a.application_id order by a.entry_date desc,a.round desc,a.log_id desc) latest_rank
-      from attempts a where a.entry_date<=w.as_of and a.exclusion is null
+        row_number() over(partition by a.application_id order by a.entry_date desc,(a.outcome_date is null or a.outcome_date>w.as_of) desc,a.round desc,a.log_id desc) latest_rank
+      from attempts a left join authorized_logs source on source.log_id=a.log_id
+      where a.entry_date<=w.as_of and a.exclusion is null
+        and (source.superseded_at is null or source.superseded_at>=app_private.dashboard_period_cutoff(w.as_of))
     ), unresolved as (
       select a.* from ranked_attempts a where a.latest_rank=1 and (a.outcome_date is null or a.outcome_date>w.as_of)
     ), terminal_apps as (
-      select application_id from terminal_events where terminal_date<=w.as_of
+      select application_id from terminal_events where terminal_date<=w.as_of and (reversed_at is null or reversed_at>=app_private.dashboard_period_cutoff(w.as_of))
       union select application_id from accepted_apps where accepted_date<=w.as_of
     ), eligible_queue as (
       select u.*,c.name candidate_name,c.group_id,c.req_count,u.unresolved_count>1 conflict,(t.application_id is not null) terminal
@@ -151,7 +153,9 @@ begin
       select sc.*,coalesce((select jsonb_object_agg(stage,jsonb_build_object('waiting',waiting,'oldest',oldest)) from stage_wait where w.ord=0),'{}'::jsonb) stage_wait from status_counts sc
   ), eligible_attempts as (
     select x.* from attempts x join app_context c on c.application_id=x.application_id
-    where (exists(select 1 from scoped_req r where r.group_id=coalesce((select aa.group_id from assignments aa
+    left join authorized_logs source on source.log_id=x.log_id
+    where (source.superseded_at is null or source.superseded_at>=app_private.dashboard_period_cutoff(w.as_of))
+      and (exists(select 1 from scoped_req r where r.group_id=coalesce((select aa.group_id from assignments aa
         where aa.assignment_id=case when x.result is null then x.entry_assignment_id else x.outcome_assignment_id end and aa.application_id=x.application_id),c.group_id))
       or not exists(select 1 from assignments aa where aa.assignment_id=case when x.result is null then x.entry_assignment_id else x.outcome_assignment_id end and aa.application_id=x.application_id)
         and exists(select 1 from scoped_req r where r.group_id=c.group_id))
@@ -206,7 +210,7 @@ begin
   ), authorized_logs as materialized (
     select l.* from app_private.report_recruitment_logs l join authorized_candidates c on c.candidate_id=l.candidate_id
       left join authorized_applications a on a.application_id=l.application_id
-    where l.superseded_at is null and l.superseded_by_stage_instance_id is null
+    where ((l.superseded_at is null and l.superseded_by_stage_instance_id is null) or (l.pipeline_reversed and l.superseded_at>=app_private.dashboard_period_cutoff(p_as_of)))
       and l.recruitment_process in ('Phone Screen','HR Interview','Line Interview','Test','Reference Check','Offer')
       and (l.application_id is null or a.application_id is not null)
   ), direct_rows as (
@@ -300,14 +304,16 @@ begin
     from app_context c left join open_req r on r.group_id=c.group_id group by c.application_id,c.candidate_id,c.name,c.group_id
   ), ranked_attempts as materialized (
     select a.*,count(*) filter(where a.outcome_date is null or a.outcome_date>p_as_of) over(partition by a.application_id)::integer unresolved_count,
-      row_number() over(partition by a.application_id order by a.entry_date desc,a.round desc,a.log_id desc) latest_rank
-    from attempts a where a.entry_date<=p_as_of and a.exclusion is null
+      row_number() over(partition by a.application_id order by a.entry_date desc,(a.outcome_date is null or a.outcome_date>p_as_of) desc,a.round desc,a.log_id desc) latest_rank
+    from attempts a left join authorized_logs source on source.log_id=a.log_id
+    where a.entry_date<=p_as_of and a.exclusion is null
   ), unresolved as (
     select a.* from ranked_attempts a where a.latest_rank=1 and (a.outcome_date is null or a.outcome_date>p_as_of)
   ), terminal_apps as materialized (
     select t.application_id from app_private.report_recruitment_logs t join authorized_applications allowed_a on allowed_a.application_id=t.application_id
       join authorized_candidates allowed_c on allowed_c.candidate_id=t.candidate_id
-    where t.application_id is not null and t.superseded_at is null and t.superseded_by_stage_instance_id is null
+    where t.application_id is not null and ((t.superseded_at is null and t.superseded_by_stage_instance_id is null)
+      or (t.pipeline_reversed and t.superseded_at>=app_private.dashboard_period_cutoff(p_as_of)))
       and (t.recruitment_process in ('Rejected','Withdrawn') or t.result=0)
       and case when t.recruitment_process in ('Rejected','Withdrawn') or t.stage_instance_id is null then t.log_date else t.outcome_date end<=p_as_of
     group by t.application_id

@@ -22,10 +22,16 @@ Show candidate name first, the application’s group name on its own line second
 
 Keep the name primary. Group names use smaller medium-weight slate text, normal line height, approximately 4px spacing, and unrestricted wrapping including unbroken text. Do not truncate group names or add a label, badge or group ID. Cards grow vertically; top-right actions stay aligned with the identity block.
 
-Shared cards retain candidate ID, site and their existing owner visibility beneath the group name, without repeating it. Phone workspace lists retain site beneath the group name. Keep name and group inside the same detail-opening button. Preserve application navigation, dates, warnings, estimates, stage actions and drag/drop.
+Show the shared application rating in the card’s metadata line beneath the group name, including in the phone workspace list. Use five compact, solid five-petal flowers without stems. Use the system primary color for the score and a lighter tint for the remaining marks. Keep the name, group, and rating inside the detail-opening button. Preserve application navigation, dates, warnings, estimates, stage actions and drag/drop.
 
 Check desktop and 390px phone layouts; long English/Thai/mixed/unbroken names; blank groups; multiple applications; keyboard opening; actions and dragging. [Pipeline checks](../../tests/e2e/pipeline-board.spec.ts) and [workspace checks](../../tests/e2e/workspace.spec.ts) own regression coverage.
 
 Focused card layout checks: [pipeline-card-layout.spec.ts](../../tests/e2e/pipeline-card-layout.spec.ts).
 
 Standalone Pipeline table mode follows the [shared ten-item Records contract](controls.md#records-tables-and-fixed-pagination). Board and embedded pagination remain as defined above.
+
+## Scoring view
+
+Group cards → Rating groups the visible page within each active stage by application score, from 5/5 down to 1/5, followed by Unrated.
+
+Place Scoring beside Board and Table on the standalone Pipeline. Show candidate and application role, current stage, and the shared rating. Use five accessible flower buttons for editors and a read-only rating for other users. Show the unrated state explicitly. Search and sort the authorized results before pagination, with unrated applications after rated ones in either sort direction. Keep input and feedback keyboard accessible and localized. [Behavior](../WEBSITE_STRUCTURE.md#pipeline-scoring-and-stage-returns)

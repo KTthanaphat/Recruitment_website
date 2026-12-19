@@ -1,5 +1,7 @@
 # Declarative Supabase Schemas
 
+[Pipeline scoring and returns](70_pipeline_scoring_and_returns.sql) pairs with [forward migration](../migrations/20261219091620_candidate_pipeline_scoring_and_returns.sql). Apply the migration before using the new frontend. [Product behavior](../../docs/WEBSITE_STRUCTURE.md#pipeline-scoring-and-stage-returns) · [Disposable checks](../../docs/workflows/TEST_ENVIRONMENTS.md#pipeline-scoring-and-returns-fixture).
+
 `66_recruitment_notifications.sql` owns the recipient-scoped in-app notification table, RLS, mark-read RPC, Bangkok-daily private generator, lifecycle triggers, and indexes. Forward migrations `20261108131608_recruitment_notifications.sql`, `20261108133002_notification_lifecycle_triggers.sql`, and `20261108134043_notification_offer_index.sql` were applied to Supabase project `mppnlkldlctvketcsald`; they enable `pg_cron`, schedule `recruitment-notifications-daily` for 02:00 UTC (09:00 Bangkok), resolve or reassign active reminders immediately when offer dates/status or requisition ownership changes, index the offer foreign key, and require one exact recruiter match in migration 20261108135516_notification_exact_recipient.sql. Migration 20261108135700_notification_reactivate_current.sql reopens an existing applicable reminder while preserving its read state. Keep the frontend paired with this database contract and verify recipient RLS plus the `cron.job` entry before release.
 
 These files are the source of truth for the recruitment app database shape.

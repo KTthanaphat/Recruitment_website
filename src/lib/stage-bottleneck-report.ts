@@ -1,5 +1,5 @@
 import type { ActiveProcessStage, Candidate, DashboardData, EnrichedRequisition, RecruitmentLog } from "@/types/recruitment";
-import { bangkokDay, calendarDays, historicalVacancy, observationDates } from "./dashboard-history";
+import { bangkokDay, calendarDays, historicalVacancy, observationDates, pipelineLogsAtPeriodEnd } from "./dashboard-history";
 import { addCalendarDays } from "./dashboard-report-eligibility";
 import { applicationCandidates, applicationKey, belongsToApplication, assignmentGroup } from "./applications";
 export const BOTTLENECK_STAGES: ActiveProcessStage[] = ["Phone Screen", "HR Interview", "Line Interview", "Test", "Reference Check", "Offer"];
@@ -94,11 +94,16 @@ export function stageSnapshot(data: DashboardData, requisitions: EnrichedRequisi
     conflicts: waiting.filter(row => row.conflict).length, contexts };
 }
 export function buildStageBottleneckReport(data: DashboardData, requisitions: EnrichedRequisition[], range: { start: string; end: string }, today: string, priorRange: { start: string; end: string }, channel = "all") {
-  const asOf = range.end < today ? range.end : today, instances = normalizeStageInstances(data.recruitment_logs);
-  const current = stageSnapshot(data, requisitions, instances, range.start, asOf, channel, today);
+  const asOf = range.end < today ? range.end : today;
+  const snapshotAt = (start: string, date: string) => {
+    const scoped = { ...data, recruitment_logs: pipelineLogsAtPeriodEnd(data, date) };
+    const instances = normalizeStageInstances(scoped.recruitment_logs);
+    return { ...stageSnapshot(scoped, requisitions, instances, start, date, channel, today), instances };
+  };
+  const current = snapshotAt(range.start, asOf);
   const dates = observationDates(range.start, asOf);
-  return { ...current, asOf, start: range.start, future: range.start > asOf, channel, instances: instances.filter(row => (current.contexts.get(row.applicationId ?? row.candidateId)?.length ?? 0) > 0), priorRange,
-    prior: range.start > asOf ? null : stageSnapshot(data, requisitions, instances, priorRange.start, priorRange.end, channel, today),
-    trends: dates.map((date, i) => { const snapshot = stageSnapshot(data, requisitions, instances, i ? addCalendarDays(dates[i - 1], 1) : range.start, date, channel, today); return { date, ...snapshot.metrics, overdue: snapshot.metrics.unavailable ? null : snapshot.metrics.overdue }; }) };
+  return { ...current, asOf, start: range.start, future: range.start > asOf, channel, instances: current.instances.filter(row => (current.contexts.get(row.applicationId ?? row.candidateId)?.length ?? 0) > 0), priorRange,
+    prior: range.start > asOf ? null : snapshotAt(priorRange.start, priorRange.end),
+    trends: dates.map((date, i) => { const snapshot = snapshotAt(i ? addCalendarDays(dates[i - 1], 1) : range.start, date); return { date, ...snapshot.metrics, overdue: snapshot.metrics.unavailable ? null : snapshot.metrics.overdue }; }) };
 }
 export type StageBottleneckReport = ReturnType<typeof buildStageBottleneckReport>;

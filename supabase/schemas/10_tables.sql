@@ -164,6 +164,11 @@ create table if not exists public.recruitment_logs (
   superseded_at timestamptz,
   superseded_by_stage_instance_id uuid references public.recruitment_logs(stage_instance_id) deferrable initially deferred,
   superseded_reason text,
+  pipeline_reversed boolean not null default false,
+  pipeline_returned_at timestamptz,
+  pipeline_returned_by uuid references auth.users(id) on delete set null,
+  pipeline_return_from text,
+  pipeline_return_kind text check (pipeline_return_kind in ('move_back','restore')),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   check (

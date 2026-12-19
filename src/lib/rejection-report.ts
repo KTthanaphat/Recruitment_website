@@ -1,5 +1,5 @@
 import type { DashboardData, EnrichedRequisition, Language } from "@/types/recruitment";
-import { bangkokDay, calendarDays } from "./dashboard-history";
+import { bangkokDay, calendarDays, pipelineLogsAtPeriodEnd } from "./dashboard-history";
 import { addCalendarDays } from "./dashboard-report-eligibility";
 import { BOTTLENECK_STAGES, normalizeStageInstances } from "./stage-bottleneck-report";
 import { matchesRecruitmentIdSearch } from "./recruitment-id-search";
@@ -49,7 +49,7 @@ export function buildRejectionReport(data: DashboardData, requisitions: Enriched
   const candidates = new Map(data.candidates.map(row => [row.candidate_id, row]));
   const applications = new Map((data.candidate_applications ?? []).map(row => [row.application_id, row]));
   const assignments = new Map((data.candidate_application_assignments ?? []).map(row => [row.assignment_id, row]));
-  const logs = data.recruitment_logs.filter(row => !row.superseded_at && !row.superseded_by_stage_instance_id);
+  const logs = pipelineLogsAtPeriodEnd(data, range.end);
   const byLog = new Map(logs.map(row => [row.log_id, row]));
   const instances = normalizeStageInstances(logs);
   // Historical terminal labels are supported separately from the six active stages.

@@ -10,6 +10,13 @@ export function bangkokDay(value: string | null | undefined): string | null {
   const time = Date.parse(/(?:Z|[+-]\d{2}:?\d{2})$/i.test(value) ? value : `${value}+07:00`);
   return Number.isFinite(time) ? new Date(time + 7 * 3600000).toISOString().slice(0, 10) : null;
 }
+export function pipelineLogsAtPeriodEnd(data: DashboardData, end: string) {
+  const cutoff = Date.parse(addCalendarDays(end, 1) + "T00:00:00+07:00");
+  const live = data.recruitment_logs.filter(log => !log.superseded_at && !log.superseded_by_stage_instance_id);
+  const reversed = data.recruitment_log_history.filter(log => log.pipeline_reversed && log.superseded_at && Date.parse(log.superseded_at) >= cutoff);
+  return [...live, ...reversed.map(log => ({ ...log, superseded_at: null, superseded_by_stage_instance_id: null }))];
+}
+
 export function calendarDays(start: string, end: string) {
   return Math.round((Date.parse(`${end}T00:00:00Z`) - Date.parse(`${start}T00:00:00Z`)) / 86400000);
 }

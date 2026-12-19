@@ -1,7 +1,8 @@
-// Loopback-only, read-only preview backed by the same PostgreSQL fixture as the rehearsal.
+// Loopback-only preview backed by isolated PostgreSQL fixtures.
 const { createServer } = require("node:http");
 const { createHmac } = require("node:crypto");
 const { createPeriodEndFixture, admin } = require("./rehearse-dashboard-period-end.cjs");
+const pipeline = process.argv.includes("--pipeline");
 
 const email = "recruitment-preview@example.test";
 const password = "local-preview-only";
@@ -18,6 +19,19 @@ const readableRpcs = new Set([
   "app_home_summary_v1", "app_home_core_summary_v1", "app_home_welcome_summary_v1", "app_home_banner_summary_v1",
   "app_recruitment_calendar_v1", "app_recruitment_notifications_list_v1", "app_recruitment_notification_center_v1"
 ]);
+const pipelineRpcs = new Set([
+  "app_recruitment_list_v1", "app_recruitment_list_count_v1", "app_pipeline_summary_v1", "app_pipeline_scoring_page_v1",
+  "app_candidate_profile_detail_v1", "app_candidate_profile_capabilities_v1", "app_pipeline_card_location_v1",
+  "app_dashboard_pipeline_summary_v1", "app_dashboard_rejection_summary_v1", "app_dashboard_rejection_page_v1",
+  "app_dashboard_bottleneck_summary_v1", "app_dashboard_bottleneck_queue_v1", "app_home_work_queue_v1"
+]);
+const pipelineTables = new Set([
+  "profiles", "recruitment_logs", "candidate_applications", "candidate_application_assignments", "candidates", "position_groups",
+  "document_groups", "requisitions", "requisition_logs", "offers", "candidate_references", "candidate_reference_checks", "candidate_notes",
+  "rejection_letter_drafts", "interview_meetings", "change_logs", "sourcing_weekly_updates", "rejection_reasons", "department_section_directory",
+  "recruitment_notifications"
+]);
+const pipelineMutations = new Set(["app_set_application_rating_v1", "app_return_pipeline_application_v1"]);
 
 function token() {
   const encode = value => Buffer.from(JSON.stringify(value)).toString("base64url");
@@ -28,7 +42,8 @@ function token() {
 }
 
 async function rpc(db, name, input) {
-  if (!readableRpcs.has(name)) return [];
+  const write = pipeline && name === "app_candidate_action_v1" && pipelineMutations.has(input.p_operation);
+  if (!readableRpcs.has(name) && !(pipeline && pipelineRpcs.has(name)) && !write) return [];
   const keys = Object.keys(input);
   const data = await db.query(`
     select p.proargnames names, p.proretset multiple
@@ -44,6 +59,37 @@ async function rpc(db, name, input) {
   return signature.multiple ? result.rows.map(row => row.value) : result.rows[0]?.value ?? null;
 }
 
+async function readPipelineTable(db, name, url) {
+  const filters = [], values = [], order = [];
+  const identifier = value => {
+    if (!/^[a-z_][a-z_0-9]*$/.test(value)) throw new Error("Unsupported preview column");
+    return `"${value}"`;
+  };
+  for (const [key,value] of url.searchParams) {
+    if (["select","order","limit","offset"].includes(key)) continue;
+    if (value.startsWith("eq.")) {
+      values.push(value.slice(3));
+      filters.push(`${identifier(key)}=$${values.length}`);
+    } else if (value.startsWith("in.(") && value.endsWith(")")) {
+      const parts = value.slice(4,-1).split(",").map(part=>part.replace(/^"|"$/g,""));
+      const slots = parts.map(part=>{ values.push(part); return `$${values.length}`; });
+      filters.push(`${identifier(key)} in (${slots.join(",")})`);
+    } else if (value === "is.null") filters.push(`${identifier(key)} is null`);
+    else throw new Error("Unsupported preview filter");
+  }
+  for (const term of (url.searchParams.get("order") ?? "").split(",").filter(Boolean)) {
+    const [key,direction,nulls] = term.split(".");
+    order.push(`${identifier(key)} ${direction === "desc" ? "desc" : "asc"}${nulls === "nullsfirst" ? " nulls first" : nulls === "nullslast" ? " nulls last" : ""}`);
+  }
+  const where = filters.length ? ` where ${filters.join(" and ")}` : "";
+  const sort = order.length ? ` order by ${order.join(",")}` : "";
+  const offset = Math.max(0, Number(url.searchParams.get("offset")) || 0);
+  const limit = Math.min(1000, Math.max(1, Number(url.searchParams.get("limit")) || 1000));
+  const total = Number((await db.query(`select count(*) n from public.${name}${where}`,values)).rows[0].n);
+  const rows = (await db.query(`select * from public.${name}${where}${sort} limit $${values.length+1} offset $${values.length+2}`,[...values,limit,offset])).rows;
+  return { rows, total, offset };
+}
+
 async function readBody(request) {
   let body = "";
   for await (const chunk of request) {
@@ -54,14 +100,15 @@ async function readBody(request) {
 }
 
 async function main() {
-  const db = await createPeriodEndFixture();
+  const db = pipeline ? await require("./rehearse-pipeline-scoring.cjs").createPipelineFixture() : await createPeriodEndFixture();
   const session = token();
   const port = Number(process.env.RECRUITMENT_PREVIEW_API_PORT ?? 54329);
   const server = createServer(async (request, response) => {
     const origin = request.headers.origin ?? "";
     if (/^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin)) response.setHeader("Access-Control-Allow-Origin", origin);
-    response.setHeader("Access-Control-Allow-Headers", "authorization, apikey, content-type, x-client-info, x-supabase-api-version, prefer, accept-profile, content-profile");
-    response.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+    response.setHeader("Access-Control-Allow-Headers", "authorization, apikey, content-type, x-client-info, x-supabase-api-version, prefer, accept-profile, content-profile, range, range-unit");
+    response.setHeader("Access-Control-Allow-Methods", "GET, HEAD, POST, OPTIONS");
+    response.setHeader("Access-Control-Expose-Headers", "content-range");
     response.setHeader("Content-Type", "application/json");
     const send = (code, value) => { response.statusCode = code; response.end(value === undefined ? undefined : JSON.stringify(value)); };
     const url = new URL(request.url, "http://127.0.0.1:" + port);
@@ -78,6 +125,13 @@ async function main() {
       if (url.pathname === "/auth/v1/logout" && request.method === "POST") return send(204);
       const name = url.pathname.split("/").at(-1);
       if (url.pathname.startsWith("/rest/v1/rpc/") && request.method === "POST") return send(200, await rpc(db, name, await readBody(request)));
+      if (pipeline && url.pathname.startsWith("/rest/v1/") && pipelineTables.has(name) && ["GET","HEAD"].includes(request.method)) {
+        const { rows, total, offset } = await readPipelineTable(db, name, url);
+        response.setHeader("Content-Range", rows.length ? `${offset}-${offset+rows.length-1}/${total}` : `*/${total}`);
+        if (request.method === "HEAD") return send(200);
+        if (request.headers.accept === "application/vnd.pgrst.object+json") return rows.length===1 ? send(200,rows[0]) : send(406,{message:"Expected one fixture record."});
+        return send(200,rows);
+      }
       if (url.pathname.startsWith("/rest/v1/") && request.method === "GET") {
         const sql = Object.hasOwn(tables, name) ? tables[name] : null;
         return send(200, sql ? (await db.query(sql, name === "profiles" ? [admin] : [])).rows : []);

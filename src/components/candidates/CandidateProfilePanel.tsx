@@ -29,11 +29,11 @@ const ApplicationDetailsActionContext = createContext<ReactNode>(null);
 export function CandidateApplicationDetailsExtras() { return useContext(ApplicationDetailsContext); }
 export function CandidateApplicationDetailsAction() { return useContext(ApplicationDetailsActionContext); }
 
-export function CandidateProfilePanel({candidateId, applicationId, data, language, client, accessScope, onSelect, onEdit, onAction, onSaveApplication, applicationLoading=false, applicationError=null, profilePending=false, onApplicationRetry, children}: {
+export function CandidateProfilePanel({candidateId, applicationId, data, language, client, accessScope, onSelect, onEdit, profileRating, onAction, onSaveApplication, applicationLoading=false, applicationError=null, profilePending=false, onApplicationRetry, children}: {
   candidateId:string; applicationId:string|null; data:DashboardData; language:Language;
   applicationLoading?:boolean; applicationError?:string|null; profilePending?:boolean; onApplicationRetry?:()=>void;
   client:SupabaseClient|null; accessScope:string;
-  onSelect:(id:string)=>void; onEdit:()=>void; onAction:(rpc:string,payload:Record<string,unknown>,summary:string)=>void; onSaveApplication:(payload:Record<string,unknown>)=>Promise<void>; children?:ReactNode;
+  onSelect:(id:string)=>void; onEdit:()=>void; profileRating?:ReactNode; onAction:(rpc:string,payload:Record<string,unknown>,summary:string)=>void; onSaveApplication:(payload:Record<string,unknown>)=>Promise<void>; children?:ReactNode;
 }) {
   const currentNote=data.candidate_notes?.find(row=>row.candidate_id===candidateId);
   const [intent,setIntent]=useState<"add"|"edit"|null>(null);
@@ -267,7 +267,13 @@ export function CandidateProfilePanel({candidateId, applicationId, data, languag
   return <div className="grid min-w-0 gap-5">
     {profileWarnings.length?<div aria-label={t("Profile warnings","คำเตือนข้อมูลผู้สมัคร")}><InlineDataQualityIssues issues={profileWarnings} language={language}/></div>:null}
     <section className="candidate-profile-card" aria-label={t("Candidate profile","ข้อมูลผู้สมัคร")}>
-      <div className="mb-3 flex items-center justify-between gap-3"><SectionHeading icon={<ContactRound size={19}/>} title={t("Candidate profile","ข้อมูลผู้สมัคร")}/>{capabilities.can_edit&&!profilePending?<Button type="button" variant="ghost" size="icon-sm" className="min-h-11 min-w-11 text-primary" icon={<Pencil size={18} aria-hidden="true"/>} aria-label={t("Edit profile","แก้ไขข้อมูลผู้สมัคร")} title={t("Edit profile","แก้ไขข้อมูลผู้สมัคร")} onClick={onEdit}/>:null}</div>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+        <SectionHeading icon={<ContactRound size={19}/>} title={t("Candidate profile","ข้อมูลผู้สมัคร")}/>
+        {profileRating || (capabilities.can_edit && !profilePending) ? <div className="ml-auto flex shrink-0 items-center gap-1">
+          {profileRating}
+          {capabilities.can_edit && !profilePending ? <Button type="button" variant="ghost" size="icon-sm" className="min-h-11 min-w-11 text-primary" icon={<Pencil size={18} aria-hidden="true"/>} aria-label={t("Edit profile","แก้ไขข้อมูลผู้สมัคร")} title={t("Edit profile","แก้ไขข้อมูลผู้สมัคร")} onClick={onEdit}/> : null}
+        </div> : null}
+      </div>
       <DetailGrid workspace language={language} rows={fields}/>
       {candidate.candidate_folder_url?<a href={candidate.candidate_folder_url} target="_blank" rel="noreferrer" className="mt-3 inline-flex min-h-11 items-center break-all text-sm font-medium text-primary underline">{t("Open CV / candidate folder","เปิดประวัติ / แฟ้มผู้สมัคร")}</a>:null}
       <div className="mt-4"><h4 className="text-sm font-semibold text-navy">{t("Position interests","ตำแหน่งที่สนใจ")}</h4><p className="mt-2 whitespace-pre-wrap break-words text-sm text-slate">{candidate.position_interests??"—"}</p></div>

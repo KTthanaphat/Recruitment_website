@@ -100,4 +100,13 @@ test("Candidate Working Confirm preselects attendance and reviews before saving"
   await drawer.getByRole("heading",{name:"Working Confirm",exact:true}).scrollIntoViewIfNeeded();
   const acceptBox=await drawer.getByRole("button",{name:"Accept: Started work",exact:true}).boundingBox(); expect(acceptBox!.height).toBeGreaterThanOrEqual(44);expect(acceptBox!.x+acceptBox!.width).toBeLessThanOrEqual(390);
   await page.screenshot({path:"outputs/design-adjustments/offer-phone.png",fullPage:false});
+  await drawer.getByRole("button",{name:"Accept: Started work",exact:true}).click();
+  const form=page.getByRole("dialog").filter({has:page.locator('[name="start_confirmation"]')});
+  await form.getByRole("button",{name:"Review changes",exact:true}).click();
+  await page.getByRole("dialog",{name:"Confirm Save",exact:true}).getByRole("button",{name:"Save changes",exact:true}).click();
+  const editConfirmation=drawer.getByRole("button",{name:"Edit start confirmation",exact:true});
+  await expect(editConfirmation).toBeVisible();
+  await expect(drawer.getByRole("button",{name:/Accept: Started work|Reject: Did not start/})).toHaveCount(0);
+  await editConfirmation.click();
+  await expect(form.locator('[name="start_confirmation"]')).toHaveValue("started");
 });

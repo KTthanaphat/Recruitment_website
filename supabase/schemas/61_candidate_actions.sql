@@ -59,7 +59,7 @@ if auth.uid() is null or not app_private.is_recruitment_reader() then raise exce
       jsonb_build_object('candidate_id',c.candidate_id,'name',c.name,'nickname',c.nickname,'phone_no',c.phone_no,'email',c.email,'home_site',c.home_site,
         'created_by',c.created_by,'responsible_recruiter_id',c.responsible_recruiter_id,'doc_group_id',c.doc_group_id,'ref_name',c.ref_name,'candidate_folder_url',c.candidate_folder_url,
         'first_contact_date',c.first_contact_date,'channel',c.channel,'updated_at',c.updated_at,'created_at',a.created_at,
-        'application_id',a.application_id,'application_state',a.state,'group_id',a.group_id,'doc_ids',coalesce(ctx.doc_ids,'{}'::text[]),
+        'application_id',a.application_id,'application_state',a.state,'rating',a.rating,'group_id',a.group_id,'doc_ids',coalesce(ctx.doc_ids,'{}'::text[]),
         'doc_id',array_to_string(ctx.doc_ids,', '),'group_position',pg.group_position,'sites',coalesce(ctx.sites,'{}'::text[]),
         'person_in_charges',coalesce(ctx.owners,'{}'::text[]),'site',array_to_string(ctx.sites,', '),
         'person_in_charge',array_to_string(ctx.owners,', '),'latest_process',coalesce(lat.recruitment_process,'No activity'),
@@ -181,7 +181,7 @@ begin
       jsonb_build_object('candidate_id',c.candidate_id,'name',c.name,'nickname',c.nickname,'phone_no',c.phone_no,'email',c.email,'home_site',c.home_site,
         'created_by',c.created_by,'responsible_recruiter_id',c.responsible_recruiter_id,'doc_group_id',c.doc_group_id,'ref_name',c.ref_name,'candidate_folder_url',c.candidate_folder_url,
         'first_contact_date',c.first_contact_date,'channel',c.channel,'updated_at',c.updated_at,'created_at',a.created_at,
-        'application_id',a.application_id,'application_state',a.state,'group_id',a.group_id,'doc_ids',coalesce(ctx.doc_ids,'{}'::text[]),
+        'application_id',a.application_id,'application_state',a.state,'rating',a.rating,'group_id',a.group_id,'doc_ids',coalesce(ctx.doc_ids,'{}'::text[]),
         'doc_id',array_to_string(ctx.doc_ids,', '),'group_position',pg.group_position,'sites',coalesce(ctx.sites,'{}'::text[]),
         'person_in_charges',coalesce(ctx.owners,'{}'::text[]),'site',array_to_string(ctx.sites,', '),
         'person_in_charge',array_to_string(ctx.owners,', '),'latest_process',coalesce(lat.recruitment_process,'No activity'),
@@ -241,7 +241,7 @@ declare
 begin
  if auth.uid() is null or not app_private.is_recruitment_reader() then raise exception 'RECRUITMENT_READ_NOT_AUTHORIZED'; end if;
  if p_request_id is null or p_payload is null or jsonb_typeof(p_payload)<>'object' then raise exception 'CANDIDATE_ACTION_INVALID'; end if;
- if p_operation not in ('app_start_pipeline_stage_v2','app_update_pipeline_pending_v2','app_complete_pipeline_stage_v2','app_pass_pipeline_jump_v2','app_correct_pipeline_stage_record_v3','app_upsert_candidate_profile_v2','app_upsert_candidate_note_v2','app_create_candidate_application_v1','app_transfer_candidate_application_v1','app_set_application_sourcing_v1','app_edit_candidate_application_v1') then raise exception 'CANDIDATE_ACTION_OPERATION_INVALID'; end if;
+ if p_operation not in ('app_start_pipeline_stage_v2','app_update_pipeline_pending_v2','app_complete_pipeline_stage_v2','app_pass_pipeline_jump_v2','app_correct_pipeline_stage_record_v3','app_upsert_candidate_profile_v2','app_upsert_candidate_note_v2','app_create_candidate_application_v1','app_transfer_candidate_application_v1','app_set_application_sourcing_v1','app_edit_candidate_application_v1','app_set_application_rating_v1','app_return_pipeline_application_v1') then raise exception 'CANDIDATE_ACTION_OPERATION_INVALID'; end if;
  if v_candidate is null and nullif(p_payload->>'application_id','') is not null then
   select candidate_id into v_candidate from public.candidate_applications where application_id=(p_payload->>'application_id')::uuid;
  end if;
@@ -255,6 +255,8 @@ begin
  order by case l.recruitment_process when 'Phone Screen' then 1 when 'HR Interview' then 2 when 'Line Interview' then 3 when 'Test' then 4 when 'Reference Check' then 5 when 'Offer' then 6 else 0 end desc,l.round desc,l.log_id desc limit 1
  ) lat on true;
  case p_operation
+ when 'app_set_application_rating_v1' then v_result:=app_private.set_application_rating(p_payload);
+ when 'app_return_pipeline_application_v1' then v_result:=app_private.return_pipeline_application(p_payload||jsonb_build_object('request_id',p_request_id));
  when 'app_start_pipeline_stage_v2' then v_result:=public.app_start_pipeline_stage_v2(p_payload);
  when 'app_update_pipeline_pending_v2' then v_result:=public.app_update_pipeline_pending_v2(p_payload);
  when 'app_complete_pipeline_stage_v2' then v_result:=public.app_complete_pipeline_stage_v2(p_payload);
@@ -283,7 +285,7 @@ begin
  select coalesce(jsonb_agg(to_jsonb(r)),'[]') into v_references from public.candidate_references r where candidate_id=v_candidate and app_private.can_read_candidate(v_candidate);
  v_effects:=case
  when p_operation='app_upsert_candidate_note_v2' then array['detail','audit']
- when p_operation='app_set_application_sourcing_v1' or (p_operation='app_edit_candidate_application_v1' and not p_payload ? 'group_id') then array['records','detail','audit']
+ when p_operation in ('app_set_application_sourcing_v1','app_set_application_rating_v1') or (p_operation='app_edit_candidate_application_v1' and not p_payload ? 'group_id') then array['records','detail','audit']
  when p_operation='app_upsert_candidate_profile_v2' and nullif(v_result->>'application_id','') is null then array['registry','records','detail','audit']
  when p_operation='app_update_pipeline_pending_v2' then array['records','detail','calendar','metrics','audit']
  else array['records','detail','counts','summary','calendar','reports','audit'] end;

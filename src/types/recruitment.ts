@@ -103,6 +103,7 @@ export type Candidate = {
   position_interests?: string | null;
   application_id?: string;
   application_state?: "active" | "closed";
+  rating?: number | null;
   sourcing_type?: ApplicationSourcingType | null;
   candidate_id: string;
   name: string;
@@ -120,12 +121,13 @@ export type Candidate = {
   updated_at: string;
 };
 
-export type CandidateProfile = Omit<Candidate, "application_id" | "application_state" | "sourcing_type"> & { home_site: string | null };
+export type CandidateProfile = Omit<Candidate, "application_id" | "application_state" | "sourcing_type" | "rating"> & { home_site: string | null };
 export type CandidateApplication = {
   application_id: string;
   candidate_id: string;
   group_id: string;
   sourcing_type?: ApplicationSourcingType | null;
+  rating?: number | null;
   state: "active" | "closed";
   closure_reason: string | null;
   closed_at: string | null;
@@ -223,6 +225,10 @@ export type RecruitmentLog = {
   superseded_at?: string | null;
   superseded_by_stage_instance_id?: string | null;
   superseded_reason?: string | null;
+  pipeline_reversed?: boolean;
+  pipeline_returned_at?: string | null;
+  pipeline_return_from?: ProcessStage | null;
+  pipeline_return_kind?: "move_back" | "restore" | null;
 };
 
 /** A pending process entry, kept separate from its eventual outcome for audit-safe UI. */

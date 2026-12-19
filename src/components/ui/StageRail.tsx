@@ -165,11 +165,13 @@ function stageConnectorClass(state: StageRailState, nextState?: StageRailState) 
   return "bg-[#DCEBFF]";
 }
 
+export function JourneyStageIcon({ stage, size = 18 }: { stage: PipelineDisplayStage; size?: number }) {
+  const Icon = stage === "Resume Screening" ? FileText : stage === "Phone Screen" ? Phone : stage === "HR Interview" ? UserRoundCheck : stage === "Line Interview" ? BadgeCheck : stage === "Test" ? ClipboardCheck : stage === "Reference Check" ? ShieldCheck : BriefcaseBusiness;
+  return <Icon size={size} strokeWidth={2.2} aria-hidden="true" />;
+}
+
 function StageIcon({ stage, state, current, workspace }: { stage: PipelineDisplayStage; state: StageRailState; current: boolean; workspace: boolean }) {
-  if (workspace) {
-    const Icon = stage === "Resume Screening" ? FileText : stage === "Phone Screen" ? Phone : stage === "HR Interview" ? UserRoundCheck : stage === "Line Interview" ? BadgeCheck : stage === "Test" ? ClipboardCheck : stage === "Reference Check" ? ShieldCheck : BriefcaseBusiness;
-    return <Icon size={state === "pending" || current ? 22 : 18} strokeWidth={2.2} />;
-  }
+  if (workspace) return <JourneyStageIcon stage={stage} size={state === "pending" || current ? 22 : 18} />;
   if (!current) return null;
   if (state === "passed") return <Check size={14} strokeWidth={3} />;
   if (state === "failed") return <X size={14} strokeWidth={3} />;

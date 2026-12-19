@@ -28,5 +28,6 @@ schema_paths = [
   "./schemas/67_candidate_contact_lookup.sql",
   "./schemas/68_confidential_requisitions.sql",
   "./schemas/69_home_metric_drilldowns.sql",
+  "./schemas/70_pipeline_scoring_and_returns.sql",
   "./schemas/90_grants.sql"
 ]

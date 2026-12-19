@@ -16,9 +16,11 @@ import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import type { Requisition } from "@/types/recruitment";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { Activity, AlertTriangle, Bookmark, BriefcaseBusiness, Building2, CalendarDays, CalendarPlus, CheckCircle2, ContactRound, Copy, Factory, EyeOff, Files, Hash, Info, LampDesk, Layers3, Mail, Network, Pencil, Phone, Plus, RefreshCw, Send, Trash2, UserRound, UsersRound, X } from "lucide-react";
+import { Activity, AlertTriangle, ArrowLeftRight, ArrowRight, CircleX, ClipboardCheck, Bookmark, BriefcaseBusiness, Building2, CalendarDays, CalendarPlus, CheckCircle2, ContactRound, Copy, Factory, EyeOff, Files, Hash, Info, LampDesk, Layers3, Mail, Network, Pencil, Phone, Plus, RefreshCw, Send, Trash2, UserRound, UsersRound, X } from "lucide-react";
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { clearRecruitmentListCache, invalidateRecruitmentListsForMutation, invalidateRequisitionRecruitmentLists, useRecruitmentList } from "@/lib/recruitment-list";
+import { ApplicationRating } from "@/components/pipeline/ApplicationRating";
+import { getStageReturnOptions, StageReturnModal, type StageReturn } from "@/components/pipeline/StageReturnModal";
 import { loadCandidateDetail, loadCandidateDetailShell } from "@/lib/candidate-detail-loader";
 import { isCandidateAction, nextCandidateReadEpoch, markCandidateReceiptDisplayed, markCandidateReconciliation, acknowledgeCandidateReconciliation, performCandidateAction, publishCandidateReceipt, applyCandidateReceipt, patchCandidateDataSince, type CandidateActionReceipt } from "@/lib/candidate-action-receipt";
 import { invalidateCandidateRecruitmentLists, invalidateRecruitmentLists, recruitmentListDependenciesForMutation, type RecruitmentListEntity } from "@/lib/recruitment-list";
@@ -59,7 +61,7 @@ import { CommandSelector } from "@/components/ui/CommandSelector";
 import { OperationalSummaryStrip, RecordActionGroup } from "@/components/ui/Operations";
 import { Panel } from "@/components/ui/Panel";
 import { PipelineFunnel, type PipelineFunnelRow } from "@/components/ui/PipelineFunnel";
-import { StageRail, PipelineStageMarker } from "@/components/ui/StageRail";
+import { JourneyStageIcon, StageRail, PipelineStageMarker } from "@/components/ui/StageRail";
 import { StatusBanner } from "@/components/ui/StatusBanner";
 import { Tag } from "@/components/ui/Tag";
 import { DisabledReasonHint, InlineDataQualityIssues } from "@/components/ui/Workflow";
@@ -216,6 +218,7 @@ type ProcessDefaults = {
   offer_id?: number;
   offer_expected_updated_at?: string;
   offer_start_confirmation?: "started" | "did_not_start" | null;
+  offer_start_confirmation_reason?: string | null;
 };
 
 type ModalDefaults = {
@@ -348,6 +351,7 @@ export function RecruitmentWorkspace({ initialView }: { initialView: ViewId }) {
   const [guideStep, setGuideStep] = useState<GuideStep>(null);
   const [guideContext, setGuideContext] = useState<GuideContext>({});
   const [detail, setDetail] = useState<{ type: "requisition" | "candidate"; id: string } | null>(null);
+  const [stageReturn, setStageReturn] = useState<StageReturn | null>(null);
   const [journeyActionCandidateId, setJourneyActionCandidateId] = useState<string | null>(null);
   const [rejectionLetterCandidateId, setRejectionLetterCandidateId] = useState<string | null>(null);
   const [rejectionLetterRetryDraftId, setRejectionLetterRetryDraftId] = useState<string | null>(null);
@@ -723,6 +727,12 @@ export function RecruitmentWorkspace({ initialView }: { initialView: ViewId }) {
       if (detail?.type === "candidate" && candidates.has(detail.id)) setCandidateDetailRetry(value => value+1);
     }, 100);
   };
+  const savePipelineApplicationChange = async (operation: string, payload: Record<string, unknown>) => {
+    if (!supabase || activeAccessRef.current !== detailAccessScope) throw new Error(translate(language, "updateDeniedFallback"));
+    const committed = await performCandidateAction(supabase, operation, payload);
+    commitCandidateResult(committed.action_result);
+  };
+  const saveApplicationRating = (candidateId: string, applicationId: string, rating: number, previous: number | null) => savePipelineApplicationChange("app_set_application_rating_v1", { candidate_id: candidateId, application_id: applicationId, rating, expected_rating: previous });
   const requisitionRefresh = useRef<{ timer: ReturnType<typeof setTimeout> | null; receipts: RequisitionActionReceipt[] }>({ timer: null, receipts: [] });
   useEffect(() => () => { if (requisitionRefresh.current.timer) clearTimeout(requisitionRefresh.current.timer); requisitionRefresh.current = { timer: null, receipts: [] }; }, [detailAccessScope]);
   const commitRequisitionResult = (receipt: RequisitionActionReceipt) => {
@@ -1686,7 +1696,7 @@ export function RecruitmentWorkspace({ initialView }: { initialView: ViewId }) {
   }, [data.profile, language, detailAccessScope, commitRequisitionResult]);
 
   const hydratedCandidateData = candidateDetail.shellKey === candidateShellKey ? candidateDetail.data : null;
-  const applicationReady = candidateDetail.loadedKey === candidateDetailKey && Boolean(hydratedCandidateData) && !candidateDetail.loading && !candidateDetail.error;
+  const applicationReady = candidateDetail.loadedKey === candidateDetailKey && Boolean(hydratedCandidateData) && !candidateDetail.error;
   const detailSource: DashboardData = detail?.type === "candidate" ? hydratedCandidateData ?? data : detail?.type === "requisition" && loadedRequisition ? {
     ...data,
     requisitions: [{ ...loadedRequisition.requisition,accepted_count:loadedRequisition.metrics.acceptedOfferCount,open_headcount:loadedRequisition.metrics.openHeadcount,candidate_count:loadedRequisition.metrics.candidateCount,sla_restart_date:loadedRequisition.metrics.slaRestartDate } as EnrichedRequisition],
@@ -1696,6 +1706,9 @@ export function RecruitmentWorkspace({ initialView }: { initialView: ViewId }) {
     requisition_logs: loadedRequisition.history,
   } : data;
   const selectedJourney = detail?.type === "candidate" ? selectedApplication(detailSource, detail.id, selectedApplicationId) : null;
+  const activeStageReturn = stageReturn && selectedJourney?.application_id === stageReturn.application.application_id ? stageReturn : null;
+  const canManageSelectedJourney = Boolean(applicationReady && canWrite && selectedJourney && canManageApplicationGroup(detailSource, selectedJourney.group_id));
+  const stageReturnOptions = selectedJourney && canManageSelectedJourney ? getStageReturnOptions(selectedJourney, detailSource.recruitment_log_history, detailSource.offers) : null;
   const detailData: DashboardData = detail?.type === "candidate" && detailSource.candidate_applications ? {
     ...detailSource, candidate_applications: selectedJourney ? [selectedJourney] : [],
     recruitment_logs: selectedJourney ? detailSource.recruitment_logs.filter(row => row.application_id === selectedJourney.application_id) : [],
@@ -1716,8 +1729,12 @@ export function RecruitmentWorkspace({ initialView }: { initialView: ViewId }) {
   const rejectionActionData = actionDataFor(rejectionLetterCandidateId ?? "");
   const currentStageActionData = actionDataFor(currentStageActionCandidateId ?? "");
   const legacyDetailBody = useMemo(
-    () => buildDetailBodyV2(detail, detailData, language, canWrite && (detail?.type !== "candidate" || Boolean(selectedJourney && canManageApplicationGroup(detailSource,selectedJourney.group_id))), canDeleteRecords, openProcessFromDetail, openCurrentStageEdit, openDetailOffer, (offer, attendance) => { setProcessDefaults({ offer_id: offer.offer_id, offer_expected_updated_at: offer.updated_at, offer_start_confirmation: attendance ?? offer.start_confirmation }); setActiveModal("start_confirmation"); }, navigationContext, openDetailRequisitionChange, openDetailCandidateChange, openCandidateReference, openCandidateReferenceStatus, openCandidateReferenceCheck, prepareDestructiveRpcAction, openRejectionLetter, toggleRequisitionPriority),
-    [canDeleteRecords, canWrite, detailSource, detail, detailData, selectedJourney, language, navigationContext, openCandidateReference, openCandidateReferenceCheck, openCandidateReferenceStatus, openDetailCandidateChange, openDetailRequisitionChange, openDetailOffer, openCurrentStageEdit, openProcessFromDetail, prepareDestructiveRpcAction, openRejectionLetter, toggleRequisitionPriority]
+    () => buildDetailBodyV2(detail, detailData, language, canWrite && (detail?.type !== "candidate" || Boolean(selectedJourney && canManageApplicationGroup(detailSource,selectedJourney.group_id))), canDeleteRecords, (candidate, canUpdate) => canManageSelectedJourney && (canUpdate || stageReturnOptions) ? (
+      <Button type="button" size="icon-sm" aria-label={language === "th" ? "อัปเดตขั้นตอน" : "Update stage"}
+        title={language === "th" ? "อัปเดตขั้นตอน" : "Update stage"} icon={<BriefcaseBusiness size={17} aria-hidden="true" />}
+        onClick={() => openProcessFromDetail(candidate.candidate_id)} />
+    ) : null, openCurrentStageEdit, openDetailOffer, (offer, attendance) => { setProcessDefaults({ offer_id: offer.offer_id, offer_expected_updated_at: offer.updated_at, offer_start_confirmation: attendance ?? offer.start_confirmation, offer_start_confirmation_reason: offer.start_confirmation_reason }); setActiveModal("start_confirmation"); }, navigationContext, openDetailRequisitionChange, openDetailCandidateChange, openCandidateReference, openCandidateReferenceStatus, openCandidateReferenceCheck, prepareDestructiveRpcAction, openRejectionLetter, toggleRequisitionPriority),
+    [canDeleteRecords, canWrite, canManageSelectedJourney, detailSource, detail, detailData, selectedJourney, stageReturnOptions, language, navigationContext, openCandidateReference, openCandidateReferenceCheck, openCandidateReferenceStatus, openDetailCandidateChange, openDetailRequisitionChange, openDetailOffer, openCurrentStageEdit, openProcessFromDetail, prepareDestructiveRpcAction, openRejectionLetter, toggleRequisitionPriority]
   );
 
   const detailBody: DetailBodyResult = detail?.type === "candidate" ? {
@@ -1727,7 +1744,8 @@ export function RecruitmentWorkspace({ initialView }: { initialView: ViewId }) {
       ? <LoadingSkeleton variant="detail" label={<>{translate(language, "loadingRecruitmentRecords")}</>} className="py-6 text-sm text-slate" />
       : candidateDetail.error && !hydratedCandidateData
         ? <div role="alert" className="grid gap-3 py-4 text-sm text-slate"><p>{candidateDetail.error}</p><RetryIconButton title={`${language === "th" ? "ลองโหลดข้อมูลอีกครั้ง" : "Retry loading"}: Recruitment Workspace`} type="button"  onClick={() => setCandidateDetailRetry(value => value + 1)}>{translate(language, "retry")}</RetryIconButton></div>
-        : hydratedCandidateData ? <><div aria-busy={candidateDetail.loading}>{candidateDetail.loading && applicationReady ? <RefreshIndicator language={language} /> : null}{candidateDetail.error && applicationReady ? <div role="alert" className="text-sm text-scarlet">{candidateDetail.error} <RetryIconButton type="button" onClick={() => setCandidateDetailRetry(value => value+1)}>{translate(language,"retry")}</RetryIconButton></div> : null}</div><CandidateProfilePanel key={detail.id} candidateId={detail.id} applicationId={selectedJourney?.application_id ?? null} profilePending={!applicationReady} applicationLoading={!applicationReady&&!candidateDetail.error} applicationError={!applicationReady?candidateDetail.error:null} onApplicationRetry={() => { if (supabase) invalidateScopedCandidateDetail(supabase, detailAccessScope, new Set([detail.id])); setCandidateDetailRetry(value => value + 1); }} data={hydratedCandidateData} language={language} client={supabase} accessScope={detailAccessScope} onSelect={(id)=>{setSelectedApplicationId(id);const url=new URL(window.location.href);url.searchParams.set("applicationId",id);window.history.pushState({},"",url);}} onEdit={() => openDetailCandidateChange(detail.id)} onAction={(rpc,payload,summary)=>{if(applicationReady)prepareRpcAction(rpc,payload,summary);}} onSaveApplication={async payload => {
+        : hydratedCandidateData ? <><div aria-busy={candidateDetail.loading}>{candidateDetail.loading && applicationReady ? <RefreshIndicator language={language} /> : null}{candidateDetail.error && applicationReady ? <div role="alert" className="text-sm text-scarlet">{candidateDetail.error} <RetryIconButton type="button" onClick={() => setCandidateDetailRetry(value => value+1)}>{translate(language,"retry")}</RetryIconButton></div> : null}</div><CandidateProfilePanel key={detail.id} candidateId={detail.id} applicationId={selectedJourney?.application_id ?? null} profilePending={!applicationReady} applicationLoading={!applicationReady&&!candidateDetail.error} applicationError={!applicationReady?candidateDetail.error:null} onApplicationRetry={() => { if (supabase) invalidateScopedCandidateDetail(supabase, detailAccessScope, new Set([detail.id])); setCandidateDetailRetry(value => value + 1); }} data={hydratedCandidateData} language={language} client={supabase} accessScope={detailAccessScope} onSelect={(id)=>{setSelectedApplicationId(id);const url=new URL(window.location.href);url.searchParams.set("applicationId",id);window.history.pushState({},"",url);}} onEdit={() => openDetailCandidateChange(detail.id)} profileRating={selectedJourney && applicationReady ? <ApplicationRating profile language={language} rating={selectedJourney.rating ?? null}
+          onSave={canManageSelectedJourney ? value => saveApplicationRating(selectedJourney.candidate_id, selectedJourney.application_id, value, selectedJourney.rating ?? null) : undefined} /> : null} onAction={(rpc,payload,summary)=>{if(applicationReady)prepareRpcAction(rpc,payload,summary);}} onSaveApplication={async payload => {
           if (!supabase || activeAccessRef.current !== detailAccessScope || selectedJourney?.application_id !== payload.application_id) {
             throw new Error(translate(language, "updateDeniedFallback"));
           }
@@ -1970,7 +1988,7 @@ export function RecruitmentWorkspace({ initialView }: { initialView: ViewId }) {
       ) : null}
 
       {initialView === "pipeline" ? (
-        <PipelineBoardView listClient={supabase} mutationRevision={reportRefreshKey} accessScope={`${process.env.NEXT_PUBLIC_SUPABASE_URL ?? "local"}:${data.profile?.id ?? "anonymous"}:${data.profile?.role ?? "viewer"}:${data.profile?.site ?? ""}:${data.profile?.updated_at ?? ""}`} listScope={{ headerSite: filters.site, headerPic: filters.owner, priorityOnly: filters.priorityOnly }} onEnsureActionContext={ensureCandidateActionContext} language={language} rows={filteredCandidates} recruitmentLogs={data.recruitment_logs} recruitmentLogHistory={data.recruitment_log_history} candidateReferences={data.candidate_references} candidateReferenceChecks={data.candidate_reference_checks} profile={data.profile} dataQualityIssues={dataQualityIssues} canWrite={canWrite} offeredCandidateIds={offeredCandidateIds} rejectionLetterSentCandidateIds={rejectionLetterSentCandidateIds} onNewCandidate={() => setActiveModal("candidate")} onOpen={openCandidateDetail} onMove={openProcessForMove} onFailCurrentStage={(candidate) => openStageOutcome(candidate, "fail")} onMaintainTest={openMaintainTest} onStartProcess={openInitialProcessUpdate} onEditPending={openPendingEdit} onPassStage={(candidate) => openStageOutcome(candidate, "pass")} onManageReferenceChecks={(candidate) => openCandidateDetail(candidate.candidate_id, candidate.application_id)} onCreateOffer={(candidate) => dispatchWorkspaceAction({ kind: "offer.upsert", candidateId: candidate.candidate_id, applicationId: candidate.application_id })} onUpdateOffer={openOfferUpdate} onEditCandidate={openDetailCandidateChange} onCorrectPipelineRecord={openPipelineRecordCorrection} onCreateRejectionLetter={openRejectionLetter} />
+        <PipelineBoardView listClient={supabase} mutationRevision={reportRefreshKey + candidateBoardRevision} onRate={saveApplicationRating} accessScope={`${process.env.NEXT_PUBLIC_SUPABASE_URL ?? "local"}:${data.profile?.id ?? "anonymous"}:${data.profile?.role ?? "viewer"}:${data.profile?.site ?? ""}:${data.profile?.updated_at ?? ""}`} listScope={{ headerSite: filters.site, headerPic: filters.owner, priorityOnly: filters.priorityOnly }} onEnsureActionContext={ensureCandidateActionContext} language={language} rows={filteredCandidates} recruitmentLogs={data.recruitment_logs} recruitmentLogHistory={data.recruitment_log_history} candidateReferences={data.candidate_references} candidateReferenceChecks={data.candidate_reference_checks} profile={data.profile} dataQualityIssues={dataQualityIssues} canWrite={canWrite} offeredCandidateIds={offeredCandidateIds} rejectionLetterSentCandidateIds={rejectionLetterSentCandidateIds} onNewCandidate={() => setActiveModal("candidate")} onOpen={openCandidateDetail} onMove={openProcessForMove} onFailCurrentStage={(candidate) => openStageOutcome(candidate, "fail")} onMaintainTest={openMaintainTest} onStartProcess={openInitialProcessUpdate} onEditPending={openPendingEdit} onPassStage={(candidate) => openStageOutcome(candidate, "pass")} onManageReferenceChecks={(candidate) => openCandidateDetail(candidate.candidate_id, candidate.application_id)} onCreateOffer={(candidate) => dispatchWorkspaceAction({ kind: "offer.upsert", candidateId: candidate.candidate_id, applicationId: candidate.application_id })} onUpdateOffer={openOfferUpdate} onEditCandidate={openDetailCandidateChange} onCorrectPipelineRecord={openPipelineRecordCorrection} onCreateRejectionLetter={openRejectionLetter} />
       ) : null}
 
       {initialView === "offers" ? <OffersView language={language} rows={filteredOffers} allOffers={data.offers} requisitions={filteredRequisitions} profile={data.profile} canWrite={canWrite} client={supabase} accessScope={detailAccessScope} listScope={{ headerSite: filters.site, headerPic: filters.owner, priorityOnly: filters.priorityOnly }} onNew={() => setActiveModal("offer")} onOpenCandidate={openCandidateDetail} /> : null}
@@ -2094,6 +2112,8 @@ export function RecruitmentWorkspace({ initialView }: { initialView: ViewId }) {
         references={journeyActionData.candidate_references.filter((reference) => reference.candidate_id === journeyActionCandidateId)}
         checks={journeyActionData.candidate_reference_checks.filter(row => row.application_id === (selectedJourney?.application_id ?? selectedApplicationId))}
         profile={data.profile}
+        returnOptions={stageReturnOptions}
+        onReturn={selection => { setJourneyActionCandidateId(null); setStageReturn(selection); }}
         onClose={() => setJourneyActionCandidateId(null)}
         onStart={(candidate) => { setJourneyActionCandidateId(null); openInitialProcessUpdate(candidate); }}
         onPass={(candidate) => { setJourneyActionCandidateId(null); openStageOutcome(candidate, "pass"); }}
@@ -2114,11 +2134,13 @@ export function RecruitmentWorkspace({ initialView }: { initialView: ViewId }) {
         headerActions={detailBody.headerActions}
         variant={detail ? "candidate-workspace" : "side"}
         uniformHeaderActions={detail?.type === "requisition"}
-        inactive={Boolean(activeModal || pendingAction || destructiveAction || offerPassHandoff || journeyActionCandidateId || currentStageActionCandidateId)}
+        inactive={Boolean(activeModal || pendingAction || destructiveAction || offerPassHandoff || journeyActionCandidateId || currentStageActionCandidateId || activeStageReturn)}
         onClose={() => setDetail(null)}
       >
         {detailBody.body}
       </Drawer>
+      {activeStageReturn ? <StageReturnModal key={activeStageReturn.current.stage_instance_id} selection={activeStageReturn} language={language}
+        onClose={() => setStageReturn(null)} onReturn={payload => savePipelineApplicationChange("app_return_pipeline_application_v1", payload)} /> : null}
       <RejectionLetterComposer open={Boolean(rejectionLetterCandidateId)} candidate={applicationAwareCandidate(rejectionLetterCandidateId ?? "") ?? null} failedLog={rejectionActionData.recruitment_logs.find((log) => log.candidate_id === rejectionLetterCandidateId && (!selectedApplicationId || log.application_id === selectedApplicationId) && log.result === 0 && !log.superseded_at) ?? null} language={language} templates={data.rejection_letter_templates} drafts={rejectionActionData.rejection_letter_drafts} retryOf={rejectionActionData.rejection_letter_drafts.find((draft) => draft.draft_id === rejectionLetterRetryDraftId) ?? null} recruiterName={data.profile?.nickname ?? data.profile?.full_name ?? data.profile?.email ?? "Recruitment"} busy={busy} onClose={() => { setRejectionLetterCandidateId(null); setRejectionLetterRetryDraftId(null); }} onCreate={createRejectionLetterDraft} />
       {rejectionLetterCandidateId && rejectionTemplateError ? <p role="alert" className="fixed bottom-4 right-4 z-[90] rounded-md bg-white p-3 text-sm text-scarlet shadow-lg">Could not load rejection templates: {rejectionTemplateError}</p> : null}
       <CurrentStageEditModal candidate={applicationAwareCandidate(currentStageActionCandidateId ?? "") ?? null} stage={currentStageActionData.recruitment_logs.find((log) => log.candidate_id === currentStageActionCandidateId && log.application_id === selectedApplicationId && log.result === null && !log.superseded_at) ?? null} meeting={currentStageActionData.interview_meetings.find((meeting) => meeting.candidate_id === currentStageActionCandidateId && currentStageActionData.recruitment_logs.some(log => log.stage_instance_id === meeting.stage_instance_id && log.application_id === selectedApplicationId) && meeting.status !== "cancelled") ?? null} templates={data.interview_invitation_templates} profiles={invitationProfiles} language={language} recruiterName={data.profile?.nickname ?? data.profile?.full_name ?? data.profile?.email ?? "Recruitment"} busy={busy} onClose={() => setCurrentStageActionCandidateId(null)} onSaveEstimate={saveCurrentStageEstimate} onSaveTeams={saveTeamsInterview} />
@@ -3677,7 +3699,7 @@ function StartConfirmationFields({ defaults, language }: { defaults: ProcessDefa
     <input type="hidden" name="expected_updated_at" value={defaults.offer_expected_updated_at ?? ""} />
     <div className="rounded-md border border-[#D7DEE8] bg-lightgray p-3 text-sm font-medium text-slate">{language === "th" ? "ยืนยันการมาทำงานวันแรกของผู้สมัคร หากไม่ได้เริ่มงาน ระบบจะเปิดอัตราว่างและเริ่มนับ SLA ของคำขอใหม่ในวันนี้" : "Confirm the candidate’s first working-day attendance. Did not start will reopen headcount and restart the requisition SLA today."}</div>
     <Field label={language === "th" ? "ยืนยันการเริ่มงาน" : "Start confirmation"}><SelectInput name="start_confirmation" value={outcome} onChange={(event) => setOutcome(event.target.value as "started" | "did_not_start")}><option value="started">{language === "th" ? "เริ่มงานแล้ว" : "Started work"}</option><option value="did_not_start">{language === "th" ? "ไม่ได้เริ่มงาน" : "Did not start"}</option></SelectInput></Field>
-    {outcome === "did_not_start" ? <Field label={language === "th" ? "เหตุผล" : "Reason"}><TextArea name="reason" required rows={3} placeholder={language === "th" ? "เหตุผลที่ผู้สมัครไม่ได้เริ่มงาน" : "Why did the candidate not start?"} /></Field> : null}
+    {outcome === "did_not_start" ? <Field label={language === "th" ? "เหตุผล" : "Reason"}><TextArea name="reason" required rows={3} defaultValue={defaults.offer_start_confirmation_reason ?? ""} placeholder={language === "th" ? "เหตุผลที่ผู้สมัครไม่ได้เริ่มงาน" : "Why did the candidate not start?"} /></Field> : null}
   </div>;
 }
 
@@ -4361,7 +4383,7 @@ function buildDetailBodyV2(
   language: Language,
   canWrite: boolean,
   canDeleteRecords: boolean,
-  onUpdateCandidate: (candidateId: string) => void,
+  renderJourneyAction: (candidate: EnrichedCandidate, canUpdate: boolean) => React.ReactNode,
   onEditPending: (candidate: EnrichedCandidate, stage: ProcessStage) => void,
   onEditOffer: (offer: Offer) => void,
   onConfirmOfferStart: (offer: Offer, attendance?: "started" | "did_not_start") => void,
@@ -4511,6 +4533,8 @@ function buildDetailBodyV2(
   const candidate = enrichCandidates(data).find((row) => row.candidate_id === detail.id);
   if (!candidate) return { title: "Candidate", body: <p className="text-sm font-bold text-slate">Record not found.</p> };
   const logs = applicationLogs(data, candidate);
+  const reversedStages = data.recruitment_log_history.filter(log => belongsToApplication(log,candidate) && log.pipeline_reversed)
+    .sort((a,b) => (b.superseded_at ?? "").localeCompare(a.superseded_at ?? "") || b.log_id-a.log_id);
   const stageRecords = pipelineStageRecords(logs, data.change_logs).sort((a, b) => {
     const stageOrder = ACTIVE_PIPELINE_STAGES.indexOf(a.stage) - ACTIVE_PIPELINE_STAGES.indexOf(b.stage);
     return stageOrder || a.round - b.round || a.logId - b.logId;
@@ -4530,6 +4554,8 @@ function buildDetailBodyV2(
 {record.pending.editedAt||record.origin==="migration"?<p className="mt-1 text-[11px] text-slate">{[record.pending.editedAt?translate(language,"edited"):null,record.origin==="migration"?translate(language,"migrated"):null].filter(Boolean).join(" · ")}</p>:null}
 {record.migrationNote?<p className="mt-1 break-words text-[11px] text-slate">{record.migrationNote}</p>:null}</div></div>;
   const canEditOffers = canWrite && Boolean(candidate.group_id && canManageApplicationGroup(data,candidate.group_id));
+  const canEditStartConfirmation = canEditOffers && ["system_admin", "admin_recruiter"].includes(data.profile?.role ?? "");
+  const startConfirmationEditLabel = language === "th" ? "แก้ไขการยืนยันเริ่มงาน" : "Edit start confirmation";
   const offers = data.offers.filter((row) => belongsToApplication(row, candidate));
   const references = data.candidate_references.filter((row) => row.candidate_id === candidate.candidate_id);
   const referenceChecks = new Map(data.candidate_reference_checks.filter(row => !candidate.application_id || row.application_id === candidate.application_id).map((row) => [row.reference_id, row]));
@@ -4582,9 +4608,9 @@ function buildDetailBodyV2(
           }}
         />
         <section className="candidate-detail-section">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-start justify-between gap-3">
             <SectionHeading icon={<JourneyTrendIcon />} title="Candidate Pipeline Journey" />
-            {!updateDisabledReason.blocked ? <Button type="button" size="sm" variant="primary" icon={<BriefcaseBusiness size={17} />} disabled={!canWrite} onClick={() => onUpdateCandidate(candidate.candidate_id)}>Update</Button> : null}
+            {canWrite ? renderJourneyAction(candidate, !updateDisabledReason.blocked) : null}
           </div>
           {updateDisabledReason.blocked ? <div className="mt-3"><DisabledReasonHint language={language} reason={updateDisabledReason} /></div> : null}
           <div className="mt-4"><CandidateJourney language={language} logs={logs} /></div>
@@ -4645,6 +4671,19 @@ function buildDetailBodyV2(
         <DetailDisclosure title={<SectionHeading icon={<Activity size={18} />} title="Activity" />} summary="Stage records and offers" defaultOpen>
           <div className="grid gap-4">
 <div className="activity-history"><h4 className="mb-4 text-sm font-semibold text-navy">{language==="th"?"ประวัติขั้นตอน":"Stage history"}</h4><div className="stage-history-rail activity-timeline">{[...stageRecords.filter(record=>!record.outcome),...completedStageRecords].map(renderStageHistoryRecord)} {!stageRecords.length?<p className="text-sm text-slate">{translate(language,"noData")}</p>:null}</div></div>
+            {reversedStages.length > 0 ? <div className="grid gap-2">
+              <h4 className="text-sm font-semibold text-navy">{language === "th" ? "ประวัติการย้อนขั้นตอน" : "Reversed stage history"}</h4>
+              {reversedStages.map(log => {
+                const replacement = data.recruitment_log_history.find(row => row.stage_instance_id === log.superseded_by_stage_instance_id);
+                return <div key={log.log_id} className="border-t border-[#D7DEE8] py-2 text-xs text-slate">
+                  <p className="font-semibold text-navy">{processLabel(log.recruitment_process,language)} · {resultText(log.result,language)} · {formatDate(log.outcome_date ?? log.log_date,language)}</p>
+                  {log.result === 0 ? <p>{failureReasonText(log,language)}</p> : null}
+                  {log.outcome_remark || log.remark ? <p className="whitespace-pre-wrap break-words">{log.outcome_remark ?? log.remark}</p> : null}
+                  <p className="mt-1">{replacement?.pipeline_return_kind === "restore" ? (language === "th" ? "คืนใบสมัคร" : "Restored") : (language === "th" ? "ย้อนขั้นตอน" : "Moved back")}{replacement ? ` · ${processLabel(replacement.recruitment_process,language)}` : ""} · {formatDate(log.superseded_at,language)}</p>
+                  <p className="whitespace-pre-wrap break-words">{log.superseded_reason}</p>
+                </div>;
+              })}
+            </div> : null}
             <div>
               <h4 className="mb-2 font-semibold text-navy">{translate(language, "offers")}</h4>
               <div className="grid gap-2">
@@ -4656,7 +4695,15 @@ function buildDetailBodyV2(
                     {offer.remark ? <p className="mt-1 break-words text-sm text-slate">{offer.remark}</p> : null}
                     </section>
                     <section className="candidate-detail-row">
-                    <div className="flex items-start justify-between gap-2"><h5 className="pt-2 text-sm font-semibold text-navy">{language === "th" ? "ยืนยันการเริ่มงาน" : "Working Confirm"}</h5>{canEditOffers && offer.accepted_date && offer.first_working_date && offer.first_working_date <= today() && (!offer.start_confirmation || ["system_admin", "admin_recruiter"].includes(data.profile?.role ?? "")) ? <AttendanceDecisionActions language={language} onDecision={outcome => onConfirmOfferStart(offer, outcome)}/> : null}</div>
+                    <div className="flex items-start justify-between gap-2">
+                      <h5 className="pt-2 text-sm font-semibold text-navy">{language === "th" ? "ยืนยันการเริ่มงาน" : "Working Confirm"}</h5>
+                      {canEditOffers && offer.accepted_date && offer.first_working_date && offer.first_working_date <= today() ? (
+                        offer.start_confirmation ? canEditStartConfirmation && <Button type="button" variant="ghost" size="icon-sm"
+                          className="ats-compact-utility" aria-label={startConfirmationEditLabel} title={startConfirmationEditLabel}
+                          icon={<Pencil size={17} aria-hidden="true" />} onClick={() => onConfirmOfferStart(offer)} />
+                        : <AttendanceDecisionActions language={language} onDecision={outcome => onConfirmOfferStart(offer, outcome)} />
+                      ) : null}
+                    </div>
                     <p className="mt-1 text-sm font-medium text-slate">{language === "th" ? "การมาทำงานวันแรก:" : "First working date attendance:"} {offer.start_confirmation ? `${offer.start_confirmation === "started" ? (language === "th" ? "เริ่มงานแล้ว" : "Started work") : (language === "th" ? "ไม่ได้เริ่มงาน" : "Did not start")}${offer.start_confirmed_at ? ` / ${formatDate(offer.start_confirmed_at, language)}` : ""}${offer.start_confirmation_reason ? ` — ${offer.start_confirmation_reason}` : ""}` : offer.first_working_date && offer.first_working_date > today() ? (language === "th" ? "ยืนยันได้ในวันเริ่มงาน" : "Available on the first working date") : (language === "th" ? "ยังไม่ได้ยืนยัน" : "Not confirmed")}</p>
                     </section>
                   </div>
@@ -4826,7 +4873,7 @@ function replacementNamesDisplay(value: string | null | undefined) {
 }
 
 function CandidateJourneyActions({
-  candidate, language, logs, references, checks, profile, onClose, onStart, onPass, onFail, onTest, onReferences, onOffer, onEditPending, onMove
+  candidate, language, logs, references, checks, profile, returnOptions, onReturn, onClose, onStart, onPass, onFail, onTest, onReferences, onOffer, onEditPending, onMove
 }: {
   candidate: EnrichedCandidate | null;
   language: Language;
@@ -4834,6 +4881,8 @@ function CandidateJourneyActions({
   references: CandidateReference[];
   checks: CandidateReferenceCheck[];
   profile: Profile | null;
+  returnOptions: StageReturn | null;
+  onReturn: (selection: StageReturn) => void;
   onClose: () => void;
   onStart: (candidate: EnrichedCandidate) => void;
   onPass: (candidate: EnrichedCandidate) => void;
@@ -4851,26 +4900,116 @@ function CandidateJourneyActions({
   const unresolvedReferences = references.filter((reference) => reference.status === "available" && !checks.some((check) => check.reference_id === reference.reference_id)).length;
   const referencePassBlocked = candidate.latest_process === "Reference Check" && unresolvedReferences > 0;
   const currentIndex = ACTIVE_PIPELINE_STAGES.indexOf(candidate.latest_process as ProcessStage);
-  const updateStages = candidate.latest_process === "No activity" ? [] : currentIndex === -1 ? ACTIVE_PIPELINE_STAGES : ACTIVE_PIPELINE_STAGES.slice(currentIndex + 2);
-  const buttonClass = "w-full justify-start text-left";
-  const actionName = formatCandidateName(candidate);
+  const currentStage = ACTIVE_PIPELINE_STAGES[currentIndex];
+  const laterStages = canResolveCurrent && currentIndex >= 0 ? ACTIVE_PIPELINE_STAGES.slice(currentIndex + 1) : [];
+  const backward = returnOptions?.application.application_id === candidate.application_id ? returnOptions : null;
+  const th = language === "th";
+  const canManageReferences = candidate.latest_process === "Reference Check" && canResolveCurrent;
+  const repeatable = isRepeatableStage(candidate.latest_process as ProcessStage);
+  const actionRow = "w-full justify-start text-left";
+  const stageTools = candidate.latest_process === "No activity" || candidate.latest_process === "Offer" || canManageReferences;
+  const panelHeading = "mb-2 text-xs font-semibold text-slate";
+  const jumpLabel = th ? "ไปยังขั้นตอนอื่น" : "Jump to other stage";
+  const currentStageLabel = th ? "ขั้นตอนปัจจุบัน" : "Current stage";
+  const roundsLabel = th ? "ประวัติแต่ละรอบ" : "Stage rounds";
+  const addRoundLabel = translate(language, candidate.latest_process === "Line Interview" ? "addAnotherLineInterviewRound" : "addAnotherTestRound");
+  const editPendingLabel = translate(language, "editPendingDetails");
+  const rounds = repeatable ? pipelineStageRecords(logs).filter(record => record.stage === candidate.latest_process)
+    .sort((a, b) => a.round - b.round || a.logId - b.logId) : [];
+  const pendingLogId = activeProcessStage(logs)?.pendingLogId;
+  const status = (result: 0 | 1 | null, editable = false) => <div className="ml-auto flex shrink-0 items-center gap-1">
+    {result === null ? <span className="inline-flex min-h-6 items-center rounded-md bg-[#FFD43B] px-2.5 text-xs font-semibold text-navy">{resultText(result, language)}</span>
+      : <Tag appearance="soft" tone={result === 1 ? "success" : "danger"}>{resultText(result, language)}</Tag>}
+    {editable ? <Button type="button" variant="ghost" size="icon-sm" className="text-primary" icon={<Pencil size={16} aria-hidden="true" />}
+      aria-label={editPendingLabel} title={editPendingLabel} disabled={capability.blocked} onClick={() => onEditPending(candidate)} /> : null}
+  </div>;
 
   return (
-    <Modal open title={translate(language, "candidateActionsFor", { name: actionName })} closeLabel={translate(language, "close")} onClose={onClose} width="max-w-md">
-      <div role="menu" aria-label={translate(language, "candidateActionsFor", { name: actionName })} className="grid gap-1">
-        <DisabledReasonHint language={language} reason={capability.blocked ? capability : baseDisabledReason} />
-        {referencePassBlocked ? <p className="rounded-md bg-[#FFF4D8] px-3 py-2 text-xs font-medium text-[#A96300]">{translate(language, "referencePassBlocked", { count: unresolvedReferences })}</p> : null}
-        {candidate.latest_process === "No activity" ? <Button type="button" role="menuitem" variant="ghost" className={buttonClass} disabled={capability.blocked} onClick={() => onStart(candidate)}>{translate(language, "startPhoneScreen")}</Button> : null}
-        {candidate.latest_process === "Offer" ? <Button type="button" role="menuitem" variant="ghost" className={buttonClass} disabled={capability.blocked} onClick={() => onOffer(candidate)}>{translate(language, "updateOffer")}</Button> : null}
-        {canResolveCurrent ? <Button type="button" role="menuitem" variant="ghost" className={buttonClass} disabled={capability.blocked || referencePassBlocked} title={referencePassBlocked ? translate(language, "referencePassBlockedShort", { count: unresolvedReferences }) : undefined} onClick={() => onPass(candidate)}>{translate(language, "passStage")}</Button> : null}
-        {canResolveCurrent ? <Button type="button" role="menuitem" variant="ghost" className={`${buttonClass} text-scarlet hover:bg-[#FFF1F0] hover:text-scarlet`} disabled={capability.blocked} onClick={() => onFail(candidate)}>{translate(language, "failStage")}</Button> : null}
-        {candidate.latest_process === "Reference Check" && candidate.latest_result === null ? <Button type="button" role="menuitem" variant="ghost" className={buttonClass} disabled={capability.blocked} onClick={() => onReferences(candidate)}>{translate(language, "manageReferenceChecks")}</Button> : null}
-        {isRepeatableStage(candidate.latest_process as ProcessStage) ? <Button type="button" role="menuitem" variant="ghost" className={buttonClass} disabled={capability.blocked} onClick={() => onTest(candidate)}>{translate(language, candidate.latest_process === "Line Interview" ? "addAnotherLineInterviewRound" : "addAnotherTestRound")}</Button> : null}
-        {updateStages.map((stage) => {
-          const disabledReason = capability.blocked ? capability : pipelineMoveDisabledReason(candidate, stage, logs, profile);
-          return <Button key={stage} type="button" role="menuitem" variant="ghost" className={buttonClass} disabled={disabledReason.blocked} title={disabledReason.detail} onClick={() => onMove(candidate, stage)}>{processLabel(stage, language)}</Button>;
-        })}
-        {canResolveCurrent ? <Button type="button" role="menuitem" variant="ghost" className={buttonClass} disabled={capability.blocked} onClick={() => onEditPending(candidate)}>{translate(language, "editPendingDetails")}</Button> : null}
+    <Modal open title={th ? "ขั้นตอนถัดไป" : "Next action"} subtitle={`${formatCandidateName(candidate)} · ${formatRecruitmentId(candidate.candidate_id)}`}
+      titleIcon={<BriefcaseBusiness size={20} className="text-primary" />} closeLabel={translate(language, "close")} onClose={onClose} width="max-w-lg">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
+        <section aria-label={currentStageLabel} className="grid gap-3 rounded-xl border border-[#D7DEE8] bg-[#F8FAFD] p-3 sm:p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-3">
+              {currentStage ? <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-[#E8F0FF] text-primary"><JourneyStageIcon stage={currentStage} size={18} /></span> : null}
+              <div><p className="text-xs font-medium text-slate">{currentStageLabel}</p>
+                <h4 className="text-xl font-semibold leading-tight text-navy">{processLabel(candidate.latest_process, language)}</h4></div>
+            </div>
+            {currentStage && !rounds.length ? status(candidate.latest_result, canResolveCurrent) : null}
+            {rounds.length > 0 && canResolveCurrent ? <Tag appearance="soft" tone="warning">{th ? "กำลังดำเนินการ" : "In progress"}</Tag> : null}
+          </div>
+          {repeatable ? <section aria-label={roundsLabel} className="border-t border-[#D7DEE8] pt-2">
+            <div className="flex items-center justify-between gap-2">
+              <h5 className="text-sm font-semibold text-navy">{roundsLabel} <span className="ml-1 tabular-nums text-slate">{rounds.length}</span></h5>
+              <Button type="button" size="sm" variant="ghost" className="text-primary hover:text-primary" aria-label={addRoundLabel} title={addRoundLabel}
+                icon={<Plus size={18} aria-hidden="true" />} disabled={capability.blocked || !canResolveCurrent} onClick={() => onTest(candidate)}>{th ? "เพิ่มรอบ" : "Add round"}</Button>
+            </div>
+            <ul className="mt-1 divide-y divide-[#D7DEE8]">
+              {rounds.map(record => <li key={record.stageInstanceId} className="flex min-h-11 items-center gap-2 py-1.5">
+                <span className="hidden size-8 shrink-0 place-items-center text-slate min-[380px]:grid"><CalendarDays size={18} aria-hidden="true" /></span>
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-navy">{translate(language, "round")} {record.round}</p>
+                  <p className="break-words text-xs text-slate">{formatDate(record.outcome?.date ?? record.pending.openedDate, language)}{record.pending.interviewer ? ` · ${record.pending.interviewer}` : ""}</p>
+                </div>
+                {status(record.outcome ? (record.outcome.result === "pass" ? 1 : 0) : null, canResolveCurrent && pendingLogId === record.logId)}
+              </li>)}
+            </ul>
+          </section> : null}
+        </section>
+        {!backward?.restore ? <DisabledReasonHint language={language} reason={capability.blocked ? capability : baseDisabledReason} /> : null}
+        {canResolveCurrent ? <section aria-label={th ? "บันทึกผล" : "Record outcome"}>
+          <h4 className={panelHeading}>{th ? "บันทึกผล" : "Record outcome"}</h4>
+          <div className="grid grid-cols-2 gap-2">
+            <Button type="button" size="sm" variant="ghost" className="min-h-11 ring-1 ring-inset ring-[#E8D5D8] text-scarlet hover:bg-[#FFF1F0] hover:text-scarlet"
+              icon={<CircleX size={16} aria-hidden="true" />} disabled={capability.blocked} onClick={() => onFail(candidate)}>{translate(language, "failStage")}</Button>
+            <Button type="button" size="sm" className="min-h-11" icon={<CheckCircle2 size={16} aria-hidden="true" />} disabled={capability.blocked || referencePassBlocked}
+              onClick={() => onPass(candidate)}>{translate(language, "passStage")}</Button>
+          </div>
+          {referencePassBlocked ? <p className="mt-2 text-xs text-slate">{translate(language, "referencePassBlocked", { count: unresolvedReferences })}</p> : null}
+        </section> : null}
+        {stageTools ? <section aria-label={th ? "จัดการขั้นตอน" : "Stage tools"}>
+          <h4 className={panelHeading}>{th ? "จัดการขั้นตอน" : "Stage tools"}</h4>
+          <div className="grid gap-0.5 rounded-lg border border-[#D7DEE8] p-1">
+            {candidate.latest_process === "No activity" ? <Button type="button" variant="ghost" className={actionRow} icon={<ArrowRight size={16} aria-hidden="true" />}
+              disabled={capability.blocked} onClick={() => onStart(candidate)}>{translate(language, "startPhoneScreen")}</Button> : null}
+            {candidate.latest_process === "Offer" ? <Button type="button" variant="ghost" className={actionRow} icon={<BriefcaseBusiness size={16} aria-hidden="true" />}
+              disabled={capability.blocked} onClick={() => onOffer(candidate)}>{translate(language, "updateOffer")}</Button> : null}
+            {canManageReferences ? <Button type="button" variant="ghost" className={actionRow} icon={<ClipboardCheck size={16} aria-hidden="true" />}
+              disabled={capability.blocked} onClick={() => onReferences(candidate)}>{translate(language, "manageReferenceChecks")}</Button> : null}
+          </div>
+        </section> : null}
+        {currentStage ? <section aria-label={jumpLabel} className="border-t border-[#D7DEE8] pt-3">
+          <h4 className="mb-2 flex items-center gap-2 text-sm font-semibold text-navy"><ArrowLeftRight size={18} className="text-primary" aria-hidden="true" />{jumpLabel}</h4>
+          <div className="overflow-x-auto p-1">
+            <ol className="relative grid min-w-[23rem] grid-cols-6 before:absolute before:inset-x-[8.33%] before:top-[18px] before:border-t-2 before:border-[#CBD7E5]">
+              {ACTIVE_PIPELINE_STAGES.map((stage, index) => {
+                const label = processLabel(stage, language);
+                const isCurrent = stage === currentStage;
+                const canReturn = Boolean(backward?.stages.includes(stage));
+                const isLater = laterStages.includes(stage);
+                const disabledReason = isLater ? (capability.blocked ? capability : pipelineMoveDisabledReason(candidate, stage, logs, profile)) : null;
+                const enabled = canReturn || (isLater && !disabledReason?.blocked && !referencePassBlocked);
+                const action = canReturn ? backward?.restore ? (th ? `คืนใบสมัครที่ ${label}` : `Restore at ${label}`) : (th ? `ย้อนกลับไป ${label}` : `Move back to ${label}`) : label;
+                const color = isCurrent ? "bg-[#FFD43B] text-navy" : canReturn ? "bg-scarlet text-white" : enabled ? "bg-primary text-white" : "bg-white text-slate ring-1 ring-inset ring-[#CBD7E5]";
+                const content = <>
+                  <span className={`grid size-9 shrink-0 place-items-center rounded-lg ${color}`}><JourneyStageIcon stage={stage} /></span>
+                  <span className="min-h-8 max-w-full break-words text-center text-[11px] font-semibold leading-tight">{label}</span>
+                </>;
+                const itemClass = "relative flex w-full flex-col items-center gap-1.5 rounded-lg px-1 text-navy";
+                return <li key={stage} className="min-w-0">
+                  {isCurrent && !canReturn ? <div role="img" aria-current="step" aria-label={`${currentStageLabel} · ${label}`} className={itemClass}>{content}</div> :
+                    <button type="button" className={itemClass + " focus-visible:outline focus-visible:outline-primary disabled:text-slate"} aria-label={action}
+                      aria-current={isCurrent ? "step" : undefined} disabled={!enabled} title={disabledReason?.detail ?? action}
+                      onClick={() => {
+                        if (canReturn && backward) onReturn({ ...backward, initialTarget: stage });
+                        else if (index === currentIndex + 1) onPass(candidate);
+                        else onMove(candidate, stage);
+                      }}>{content}</button>}
+                </li>;
+              })}
+            </ol>
+          </div>
+        </section> : null}
       </div>
     </Modal>
   );
