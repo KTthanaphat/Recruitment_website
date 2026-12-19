@@ -671,7 +671,7 @@ with report_candidates as materialized (
   ), date_scoped_logs as materialized (
     select l.application_id,l.candidate_id,l.recruitment_process,l.result,l.entry_assignment_id,l.outcome_assignment_id
     from app_private.report_recruitment_logs l
-    where l.superseded_at is null
+    where (l.superseded_at is null or (l.pipeline_reversed and l.superseded_at>=app_private.dashboard_period_cutoff(p_end)))
       and l.recruitment_process in ('Phone Screen','HR Interview','Line Interview','Test','Reference Check','Offer')
       and (l.result=1 or l.recruitment_process='Phone Screen')
       and (case when l.result=1 then coalesce(l.outcome_date,l.log_date) else l.log_date end) between p_start and p_end
@@ -997,7 +997,8 @@ with failure_logs as materialized (
   select l.*,d.failure_date from app_private.report_recruitment_logs l
   cross join lateral (select case when l.recruitment_process in ('Phone Screen','HR Interview','Line Interview','Test','Reference Check','Offer') and l.stage_instance_id is not null then l.outcome_date else coalesce(l.outcome_date,l.log_date) end as failure_date) d
   where (d.failure_date between p_start and p_end or (p_include_undated and d.failure_date is null))
-    and l.result=0 and l.superseded_at is null and l.superseded_by_stage_instance_id is null
+    and l.result=0 and ((l.superseded_at is null and l.superseded_by_stage_instance_id is null)
+      or (l.pipeline_reversed and l.superseded_at>=app_private.dashboard_period_cutoff(p_end)))
 ), needed_candidate_ids as materialized (
   select distinct candidate_id from failure_logs
 ), authorized_candidates as materialized (

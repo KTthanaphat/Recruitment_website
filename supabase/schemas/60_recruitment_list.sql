@@ -208,6 +208,7 @@ begin
       l.estimated_action_date,l.created_at,l.updated_at,l.stage_instance_id,l.outcome_date,l.outcome_interviewer,l.outcome_remark,
       l.failure_actor,l.failure_main_reason_id,l.failure_detail_reason_id,l.failure_reason_snapshot,l.outcome_recorded_at,
       l.pending_edited_at,l.pending_edited_by,l.record_origin,l.migration_note,l.superseded_at,l.superseded_by_stage_instance_id,l.superseded_reason,
+      l.pipeline_reversed,l.pipeline_returned_at,l.pipeline_return_from,l.pipeline_return_kind,
       a.state as application_state,a.group_id,c.name,c.nickname,c.phone_no,c.email,c.first_contact_date,c.channel,c.updated_at as candidate_updated_at,c.home_site,c.created_by,c.responsible_recruiter_id,c.doc_group_id,c.ref_name,c.candidate_folder_url,
       pg.group_position,coalesce(ctx.doc_ids,'{}'::text[]) doc_ids,coalesce(ctx.sites,'{}'::text[]) sites,coalesce(ctx.owners,'{}'::text[]) owners,
       coalesce(to_char(coalesce(l.outcome_date,l.log_date),'YYYY-MM-DD'),'') as event_date,
@@ -238,7 +239,8 @@ begin
         'failure_main_reason_id',l.failure_main_reason_id,'failure_detail_reason_id',l.failure_detail_reason_id,'failure_reason_snapshot',l.failure_reason_snapshot,
         'outcome_recorded_at',l.outcome_recorded_at,'pending_edited_at',l.pending_edited_at,'pending_edited_by',l.pending_edited_by,
         'record_origin',l.record_origin,'migration_note',l.migration_note,'superseded_at',l.superseded_at,
-        'superseded_by_stage_instance_id',l.superseded_by_stage_instance_id,'superseded_reason',l.superseded_reason),
+        'superseded_by_stage_instance_id',l.superseded_by_stage_instance_id,'superseded_reason',l.superseded_reason,
+        'pipeline_reversed',l.pipeline_reversed,'pipeline_returned_at',l.pipeline_returned_at,'pipeline_return_from',l.pipeline_return_from,'pipeline_return_kind',l.pipeline_return_kind),
         'audit',(l.superseded_at is not null or l.superseded_by_stage_instance_id is not null)) as item
     from public.recruitment_logs l
     join public.candidate_applications a on a.application_id=l.application_id

@@ -61,6 +61,12 @@ Open `http://localhost:3000/login` and sign in as `recruitment-preview@example.t
 
 SQL files under `tests/db/` require an explicitly selected disposable/test database and source inspection. Browser mock passes do not validate SQL authorization or migrations. Actual rejection delivery and Teams create/reschedule/cancel tests affect external services; follow their contract and existing authorization before execution. Mocked composer tests are not delivery verification.
 
+## Pipeline scoring and returns fixture
+
+Run `node scripts/rehearse-pipeline-scoring.cjs` with `RECRUITMENT_DB_TOOLS` pointing to the disposable PGlite installation. The fixture exercises real PostgreSQL functions and roles with synthetic applicants. Run `node scripts/preview-dashboard-period-end.cjs --pipeline` for the writable loopback API. Start Next with `NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54329` and `NEXT_PUBLIC_SUPABASE_ANON_KEY=synthetic-local-preview`.
+
+Sign in as `recruitment-preview@example.test` using `local-preview-only`. Open `/pipeline?pipelineView=scoring` and `/dashboard?dashboardTab=pipeline`. Use October 2026 for the seeded outcomes or a custom range spanning the new action. Restart the fixture API to reset the data. Fixture sign-in stands in for Supabase Auth. The fixture enables only rating and stage-return writes. Use a disposable Supabase stack for full Auth and integration checks.
+
 ## Recording results
 
 Record the actual command, target/mode, exit code, source identity and what was verified. Keep unresolved test drift and unavailable external verification visible. For product release use [SETUP-RELEASE](../maps/SETUP_MAP.md#setup-release); do not expand every focused repair into a full build or live-service test.

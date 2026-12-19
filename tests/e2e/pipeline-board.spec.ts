@@ -1,6 +1,18 @@
 import { expect, test } from "@playwright/test";
 import { expectWorkspaceReady, installMockSupabase } from "./support/mock-supabase";
 
+test("Group cards by Rating orders scores highest first and puts unrated applications last", async ({ page }) => {
+  const { data } = await installMockSupabase(page, { role: "admin_recruiter" });
+  data.candidate_applications!.find(row => row.candidate_id === "C-PHONE")!.rating = 5;
+  data.candidate_applications!.find(row => row.candidate_id === "C-AGING")!.rating = 2;
+  await page.goto("/pipeline?lang=en");
+  await expectWorkspaceReady(page);
+  await page.getByRole("button", { name: "Rating", exact: true }).click();
+  const phone = page.locator('[data-pipeline-stage="Phone Screen"]').first();
+  await expect(phone.locator("p").filter({ hasText: /^(5\/5|2\/5|Unrated)$/ })).toHaveText(["5/5", "2/5", "Unrated"]);
+  await expect(phone.locator("article strong")).toHaveText(["Pat Phone", "Avery Aging", "Penny Phone Pass"]);
+});
+
 test("pipeline board renders active, failed, passed, aging, and filtered candidates", async ({ page }) => {
   await installMockSupabase(page, { role: "admin_recruiter" });
   await page.goto("/pipeline");

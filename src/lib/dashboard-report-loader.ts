@@ -24,7 +24,7 @@ export async function readReportPages<T>(client: SupabaseClient, table: string, 
   }
 }
 const candidateColumns = "candidate_id,created_by,home_site,responsible_recruiter_id,position_interests,name,nickname,doc_group_id,group_id,channel,first_contact_date,created_at,updated_at";
-const stageColumns = "log_id,application_id,entry_assignment_id,outcome_assignment_id,candidate_id,log_date,recruitment_process,round,result,estimated_action_date,created_at,updated_at,stage_instance_id,outcome_date,pending_edited_at,record_origin,migration_note,superseded_at,superseded_by_stage_instance_id,failure_actor,failure_main_reason_id,failure_detail_reason_id,failure_reason_snapshot";
+const stageColumns = "log_id,application_id,entry_assignment_id,outcome_assignment_id,candidate_id,log_date,recruitment_process,round,result,estimated_action_date,created_at,updated_at,stage_instance_id,outcome_date,pending_edited_at,record_origin,migration_note,superseded_at,superseded_by_stage_instance_id,pipeline_reversed,pipeline_returned_at,failure_actor,failure_main_reason_id,failure_detail_reason_id,failure_reason_snapshot";
 const offerColumns = "offer_id,application_id,candidate_id,doc_id,accepted_date,first_working_date,start_confirmation,start_confirmed_at,created_at,updated_at";
 type CompleteInputs = { candidates: Candidate[]; logs: RecruitmentLog[]; groups: DocumentGroup[]; offers: Offer[]; applications: CandidateApplication[]; assignments: ApplicationAssignment[] };
 const reportCache = new Map<string, { expiresAt: number; request: Promise<CompleteInputs> }>();

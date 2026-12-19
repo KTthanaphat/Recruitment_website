@@ -25,6 +25,7 @@ create table if not exists public.candidate_applications (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   sourcing_type text constraint candidate_applications_sourcing_type_check check (sourcing_type in ('passive','active')),
+  rating smallint constraint candidate_applications_rating_check check (rating between 1 and 5),
   unique (application_id, candidate_id),
   check ((state = 'active' and closed_at is null and closure_reason is null) or (state = 'closed' and closed_at is not null and closure_reason is not null))
 );

@@ -345,14 +345,73 @@ test("candidate detail Journey Update opens the in-place Pipeline action popup",
 
   await page.getByRole("button", { name: /^Pat Phone/ }).click();
   const detail = page.getByRole("dialog", { name: /C-PHONE/ });
-  await detail.getByRole("button", { name: "Update", exact: true }).click();
-  const actions = page.getByRole("dialog", { name: "Candidate actions for Pat Phone" });
-  await expect(actions.getByRole("menuitem", { name: "Pass stage" })).toBeVisible();
-  await actions.getByRole("menuitem", { name: "Edit pending details" }).click();
+  const journey = detail.locator("section.candidate-detail-section").filter({ has: page.getByRole("heading", { name: "Candidate Pipeline Journey" }) });
+  await expect(journey.getByRole("button")).toHaveCount(1);
+  await journey.getByRole("button", { name: "Update stage", exact: true }).click();
+  const actions = page.getByRole("dialog", { name: "Next action" });
+  await expect(actions).toBeVisible();
+  await expect(actions.getByRole("heading", { name: "Next action" })).toHaveCSS("font-family", /^(?:"?__)?Prompt/i);
+  await expect(actions.getByRole("button", { name: "Pass stage" })).toHaveCSS("font-family", /^(?:"?__)?Prompt/i);
+  expect((await actions.boundingBox())!.width).toBeLessThanOrEqual(512);
+  const stagePicker = actions.getByRole("region", { name: "Jump to other stage" });
+  const currentIcon = stagePicker.getByRole("img", { name: "Current stage · Phone Screen" });
+  const laterIcon = stagePicker.getByRole("button", { name: "HR Interview" });
+  await expect(currentIcon.locator("span").first()).toHaveCSS("background-color", "rgb(255, 212, 59)");
+  await expect(laterIcon.locator(".bg-primary svg")).toBeVisible();
+  await expect(stagePicker.getByRole("listitem")).toHaveCount(6);
+  await expect(currentIcon).toContainText("Phone Screening");
+  await expect(stagePicker.getByText("Current", { exact: true })).toHaveCount(0);
+  await expect(stagePicker.getByRole("button", { name: "HR Interview" })).toHaveText("HR Interview");
+  await expect(actions.getByRole("region", { name: "Record outcome" }).getByRole("button", { name: "Pass stage" })).toBeVisible();
+  const currentStage = actions.getByRole("region", { name: "Current stage" });
+  await expect(currentStage.getByText("Pending", { exact: true })).toHaveCSS("background-color", "rgb(255, 212, 59)");
+  await currentStage.getByRole("button", { name: "Edit pending details" }).click();
   const pendingDialog = page.getByRole("dialog", { name: "Edit Pending Details" });
   await expect(pendingDialog).toBeVisible();
   await pendingDialog.getByRole("button", { name: "Close" }).click();
   await expect(detail).toBeVisible();
+  await page.goto("/candidates?lang=en");
+  const tableHeader = page.getByRole("columnheader").first();
+  await expect(tableHeader).toHaveCSS("font-family", /^(?:\"?__)?Prompt/i);
+});
+
+test("Candidate Detail places the application rating by Edit profile and stacks Test rounds in Next action", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { data } = await installMockSupabase(page, { role: "admin_recruiter" });
+  const application = data.candidate_applications!.find(row => row.candidate_id === "C-TEST")!;
+  const pending = data.recruitment_logs.find(row => row.application_id === application.application_id && row.result === null)!;
+  application.rating = 4;
+  data.recruitment_logs.push({ ...pending, log_id: 9001, stage_instance_id: "10000000-0000-4000-8000-000000009001",
+    result: 1, outcome_date: pending.log_date, outcome_recorded_at: pending.created_at });
+  pending.round = 2;
+
+  await page.goto(`/candidates?lang=en&detailType=candidate&detailId=C-TEST&applicationId=${application.application_id}`);
+  await expectWorkspaceReady(page);
+  const drawer = page.getByRole("dialog", { name: /C-TEST/ });
+  const profile = drawer.getByRole("region", { name: "Candidate profile" });
+  const flowers = profile.getByRole("group", { name: "Rating 4/5" });
+  const profileEdit = profile.getByRole("button", { name: "Edit profile" });
+  await expect(flowers).toBeVisible();
+  const [scoreBox, editBox] = await Promise.all([flowers.boundingBox(), profileEdit.boundingBox()]);
+  expect(scoreBox!.x + scoreBox!.width).toBeLessThanOrEqual(editBox!.x);
+  expect((await flowers.getByRole("button", { name: "Rate 4 out of 5" }).boundingBox())!.height).toBe(editBox!.height);
+  await expect(flowers.getByRole("button", { name: "Rate 4 out of 5" }).locator("svg")).toHaveAttribute("width", "36");
+
+  await drawer.getByRole("button", { name: "Update stage" }).click();
+  const popup = page.getByRole("dialog", { name: "Next action" });
+  await expect(popup.getByRole("region", { name: "Jump to other stage" }).getByRole("listitem")).toHaveCount(6);
+  expect(await popup.evaluate(dialog => dialog.scrollWidth <= dialog.clientWidth)).toBe(true);
+  await expect(popup.getByRole("region", { name: "Current stage" }).getByRole("heading", { name: "Test" })).toBeVisible();
+  const rounds = popup.getByRole("region", { name: "Stage rounds" });
+  await expect(rounds).toHaveClass(/border-t/);
+  const records = rounds.getByRole("listitem");
+  await expect(records).toHaveCount(2);
+  await expect(records.first()).toContainText("Round 1");
+  await expect(records.last()).toContainText("Round 2");
+  await expect(records.last().getByText("Pending", { exact: true })).toHaveCSS("background-color", "rgb(255, 212, 59)");
+  await expect(records.last().getByRole("button", { name: "Edit pending details" })).toBeVisible();
+  await rounds.getByRole("button", { name: "Add another Test round" }).click();
+  await expect(page.getByRole("dialog").getByRole("button", { name: "Review changes" })).toBeVisible();
 });
 
 test("Reference Check requires available references to be checked before Pass", async ({ page }) => {

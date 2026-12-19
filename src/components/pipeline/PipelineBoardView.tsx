@@ -32,13 +32,15 @@ import { candidateReceiptRevision, candidateActionReveals, subscribeCandidateRec
 import { usePipelineBoardList as useBoardList } from "@/lib/pipeline-board-list";
 import { useRecruitmentList } from "@/lib/recruitment-list";
 import { clearPipelineSummaryCache, loadPipelineSummary, pipelineSummaryRevision, subscribePipelineSummary, type PipelineSummary } from "@/lib/pipeline-summary-loader";
+import { ApplicationRating } from "./ApplicationRating";
+import { PipelineScoringView, type SaveApplicationRating } from "./PipelineScoringView";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CandidateReference, CandidateReferenceCheck, DashboardData, EnrichedCandidate, Language, ProcessStage, Profile, RecruitmentLog } from "@/types/recruitment";
 
 type PipelineStageKey = ProcessStage | "No activity";
-type PipelineGroupBy = "none" | "site" | "owner";
+type PipelineGroupBy = "none" | "site" | "owner" | "rating";
 type BoardFilter = "all" | "aging" | "no_activity" | "offer_pending" | "over_sla";
-type PipelineView = "board" | "table";
+type PipelineView = "board" | "table" | "scoring";
 
 function isRepeatableStage(stage: PipelineStageKey | null | undefined): stage is "Line Interview" | "Test" {
   return stage === "Line Interview" || stage === "Test";
@@ -75,9 +77,11 @@ export function PipelineBoardView({
   accessScope = "",
   listScope = {},
   onEnsureActionContext,
-  mutationRevision = 0
+  mutationRevision = 0,
+  onRate
 }: {
   language: Language;
+  onRate?: SaveApplicationRating;
   rows: EnrichedCandidate[];
   recruitmentLogs: RecruitmentLog[];
   recruitmentLogHistory?: RecruitmentLog[];
@@ -265,12 +269,13 @@ export function PipelineBoardView({
     setPipelineSearch(initialSearch);
     setFilterOpen(Boolean(initialSearch));
     setFocusedCandidateId(params.get("detailId"));
-    if (!embedded && params.get("pipelineView") === "table") setPipelineView("table");
+    const view = params.get("pipelineView");
+    if (!embedded && (view === "table" || view === "scoring")) setPipelineView(view);
   }, [embedded]);
 
   useEffect(() => {
     if (embedded) return;
-    updateWorkspaceUrlState({ pipelineView: pipelineView === "table" ? "table" : null });
+    updateWorkspaceUrlState({ pipelineView: pipelineView === "board" ? null : pipelineView });
   }, [embedded, pipelineView]);
 
   useEffect(() => {
@@ -280,6 +285,11 @@ export function PipelineBoardView({
     card.scrollIntoView({ block: "center", behavior: "smooth" });
     if (!document.querySelector('[role="dialog"]')) card.focus({ preventScroll: true });
   }, [activeRows, failedGroups, focusedCandidateId, passedOfferRows]);
+
+  if (!embedded && pipelineView === "scoring") {
+    return <PipelineScoringView client={listClient} language={language} scope={listScope} accessScope={accessScope} revision={mutationRevision} initialSearch={pipelineSearch}
+      controls={<PipelineViewSwitch language={language} value="scoring" onChange={setPipelineView} />} onOpen={onOpen} onRate={onRate} />;
+  }
 
   if (!embedded && pipelineView === "table") {
     return <PipelineTableView
@@ -578,7 +588,7 @@ export function PipelineBoardView({
 
 function PipelineViewSwitch({ language, value, onChange }: { language: Language; value: PipelineView; onChange: (view: PipelineView) => void }) {
   return <div className="inline-flex rounded-lg bg-lightgray p-1" aria-label={translate(language, "pipelineView")}>
-    {(["board", "table"] as const).map((view) => <button key={view} type="button" aria-pressed={value === view} onClick={() => onChange(view)} className={`min-h-8 rounded-md px-3 text-xs font-semibold transition-colors ${value === view ? "bg-white text-navy shadow-sm" : "text-slate hover:text-navy"}`}>{translate(language, view === "board" ? "boardView" : "tableView")}</button>)}
+    {(["board", "table", "scoring"] as const).map((view) => <button key={view} type="button" aria-pressed={value === view} onClick={() => onChange(view)} className={`min-h-8 rounded-md px-3 text-xs font-semibold transition-colors ${value === view ? "bg-white text-navy shadow-sm" : "text-slate hover:text-navy"}`}>{view === "scoring" ? (language === "th" ? "คะแนน" : "Scoring") : translate(language, view === "board" ? "boardView" : "tableView")}</button>)}
   </div>;
 }
 
@@ -696,7 +706,7 @@ function LegacyPipelineTableView({
 
 function PipelineTableCard(props: PipelineTableActionProps) {
   const { candidate, language, recruitmentLogs, onOpen } = props;
-  return <article className="ats-card p-3"><button type="button" onClick={() => onOpen(candidate.candidate_id, candidate.application_id)} className="text-left"><strong className="block text-navy">{formatCandidateName(candidate)}</strong><span className="text-xs text-slate">{formatRecruitmentId(candidate.candidate_id)} · {candidate.site ?? "-"} · {candidate.person_in_charge ?? "-"}</span></button><div className="mt-2 flex flex-wrap gap-2"><Tag tone="teal">{processLabel(candidate.latest_process, language)}</Tag><Tag tone={pipelineStateTone(candidate)}>{pipelineStateLabel(candidate, language)}</Tag><span className="text-xs text-slate">{translate(language, "lastTouch")}: {formatDate(candidateLastUpdate(candidate), language)}</span></div><div className="mt-3"><PipelineTableActions {...props} /></div></article>;
+  return <article className="ats-card p-3"><button type="button" onClick={() => onOpen(candidate.candidate_id, candidate.application_id)} className="text-left"><strong className="block text-navy">{formatCandidateName(candidate)}</strong><ApplicationRating compact language={language} rating={candidate.rating ?? null} /></button><div className="mt-2 flex flex-wrap gap-2"><Tag tone="teal">{processLabel(candidate.latest_process, language)}</Tag><Tag tone={pipelineStateTone(candidate)}>{pipelineStateLabel(candidate, language)}</Tag><span className="text-xs text-slate">{translate(language, "lastTouch")}: {formatDate(candidateLastUpdate(candidate), language)}</span></div><div className="mt-3"><PipelineTableActions {...props} /></div></article>;
 }
 
 type PipelineTableActionProps = { candidate: EnrichedCandidate; language: Language; recruitmentLogs: RecruitmentLog[]; candidateReferences: CandidateReference[]; candidateReferenceChecks: CandidateReferenceCheck[]; profile: Profile | null; canWrite: boolean; onOpen: (candidateId: string, applicationId?: string) => void; onStartProcess: (candidate: EnrichedCandidate) => void; onEditPending?: (candidate: EnrichedCandidate) => void; onPassStage?: (candidate: EnrichedCandidate) => void; onFailCurrentStage: (candidate: EnrichedCandidate) => void; onMaintainTest: (candidate: EnrichedCandidate) => void; onUpdateOffer: (candidate: EnrichedCandidate) => void; onEditCandidate?: (candidateId: string) => void; };
@@ -806,7 +816,7 @@ function MobileWorkspacePipelineStages({
                   ? translate(language, "startPhoneScreenFor", { name: formatCandidateName(candidate) })
                   : `${processLabel(nextStage!, language)} · ${formatCandidateName(candidate)}`;
                 return <div key={applicationKey(candidate)} className="flex min-h-11 min-w-0 items-center gap-2 rounded-md px-2 hover:bg-[#F8FAFD]">
-                  <button type="button" onClick={() => onOpen(candidate.candidate_id, candidate.application_id)} className="min-w-0 flex-1 text-left focus:outline-none focus:ring-2 focus:ring-primary/30"><strong className="block truncate text-sm text-navy">{formatCandidateName(candidate)}</strong><span className="mt-1 block whitespace-normal break-words text-xs font-medium leading-normal text-slate [overflow-wrap:anywhere]">{candidate.group_position?.trim() || "—"}</span><span className="mt-1 block truncate text-xs font-medium text-slate">{candidate.site ?? "-"}</span></button>
+                  <button type="button" onClick={() => onOpen(candidate.candidate_id, candidate.application_id)} className="min-w-0 flex-1 text-left focus:outline-none focus:ring-2 focus:ring-primary/30"><strong className="block truncate text-sm text-navy">{formatCandidateName(candidate)}</strong><span className="mt-1 block whitespace-normal break-words text-xs font-medium leading-normal text-slate [overflow-wrap:anywhere]">{candidate.group_position?.trim() || "—"}</span><ApplicationRating compact language={language} rating={candidate.rating ?? null} /></button>
                   {canAdvance ? <button type="button" aria-label={advanceLabel} title={advanceLabel} onClick={() => candidate.latest_process === "No activity" ? onStartProcess(candidate) : onMove(candidate, nextStage!)} className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg border border-[#C9D5E6] text-primary hover:bg-[#F1F7FF] focus:outline-none focus:ring-2 focus:ring-primary/30"><ArrowRight size={17} aria-hidden="true" /></button> : null}
                 </div>;
               })}
@@ -960,7 +970,7 @@ function PipelineCandidateCard({
         >
           <strong className="block truncate text-sm leading-tight text-navy">{formatCandidateName(candidate)}</strong>
           <span className="mt-1 block whitespace-normal break-words text-xs font-medium leading-normal text-slate [overflow-wrap:anywhere]">{candidate.group_position?.trim() || "—"}</span>
-          <p className="mt-1 truncate text-xs font-medium text-slate">{formatRecruitmentId(candidate.candidate_id)} · {candidate.site ?? "-"}{compact ? "" : ` (${candidate.person_in_charge ?? "-"})`}</p>
+          <ApplicationRating compact language={language} rating={candidate.rating ?? null} />
         </button>
         <div className="flex shrink-0 items-center gap-1">
         {tone === "failed" && onCreateRejectionLetter ? (
@@ -1206,7 +1216,8 @@ function nextStages(stage: ProcessStage | "No activity" | null | undefined) {
 const pipelineGroupOptions: Array<{ value: PipelineGroupBy; labelKey: string }> = [
   { value: "none", labelKey: "none" },
   { value: "site", labelKey: "site" },
-  { value: "owner", labelKey: "owner" }
+  { value: "owner", labelKey: "owner" },
+  { value: "rating", labelKey: "pipelineGroupRating" }
 ];
 
 const boardFilterOptions: Array<{ value: BoardFilter; labelKey: string }> = [
@@ -1240,6 +1251,12 @@ function filterPipelineRows(rows: EnrichedCandidate[], search: string) {
 
 function groupPipelineRows(rows: EnrichedCandidate[], groupBy: PipelineGroupBy, language: Language) {
   if (groupBy === "none") return [{ label: "", rows }];
+  if (groupBy === "rating") {
+    return [5, 4, 3, 2, 1, null].map(rating => ({
+      label: rating === null ? translate(language, "pipelineGroupUnrated") : `${rating}/5`,
+      rows: rows.filter(row => (row.rating ?? null) === rating)
+    })).filter(group => group.rows.length > 0);
+  }
   const groups = new Map<string, EnrichedCandidate[]>();
   for (const row of rows) {
     const label = groupBy === "site" ? row.site ?? translate(language, "noSite") : row.person_in_charge ?? translate(language, "unassigned");

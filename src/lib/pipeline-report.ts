@@ -1,3 +1,4 @@
+import { pipelineLogsAtPeriodEnd } from "@/lib/dashboard-history";
 import { assignmentGroup, reassignmentCounts } from "@/lib/applications";
 import { ACTIVE_PIPELINE_STAGES, PIPELINE_FUNNEL_STAGES, SOURCING_CHANNELS, pipelineDisplayLabel } from "@/lib/constants";
 import { SOURCING_CHANNEL_COLORS, UNKNOWN_SOURCING_CHANNEL_COLOR } from "@/lib/sourcing-colors";
@@ -78,7 +79,7 @@ export function buildPipelineReport(data: DashboardData, candidateOffers: Offer[
     const candidateGroup = (id: string) => { const candidate = candidates.get(id); return candidate?.group_id ?? (candidate?.doc_group_id ? groupByDoc.get(candidate.doc_group_id) : null); };
     const stageRecords: PipelineStageRecord[] = [], hireRecords: PipelineHireRecord[] = [], sourcingRecords: PipelineSourcingRecord[] = [];
     const resumeSeen = new Set<string>(), passedSeen = new Set<string>();
-    const logs = data.recruitment_logs.filter(row => !row.superseded_at).map(log => ({ log, activity: dateOnly(log.result === 1 ? log.outcome_date ?? log.log_date : log.log_date) })).sort((a, b) => (a.activity ?? "").localeCompare(b.activity ?? "") || a.log.log_id - b.log.log_id);
+    const logs = pipelineLogsAtPeriodEnd(data, range.end).map(log => ({ log, activity: dateOnly(log.result === 1 ? log.outcome_date ?? log.log_date : log.log_date) })).sort((a, b) => (a.activity ?? "").localeCompare(b.activity ?? "") || a.log.log_id - b.log.log_id);
     for (const { log, activity } of logs) {
         const candidate = candidates.get(log.candidate_id), groupId = assignmentGroup(data, log.result === null ? log.entry_assignment_id : log.outcome_assignment_id) ?? candidateGroup(log.candidate_id);
         if (!candidate || !groupId || !groupDocs[groupId] || !matches(candidate.channel) || !activity || activity < range.start || activity > range.end || !ACTIVE_PIPELINE_STAGES.includes(log.recruitment_process))

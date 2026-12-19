@@ -96,3 +96,9 @@ Candidate/requisition form refinement: `src/components/RecruitmentWorkspace.tsx`
 - Compact history title/details and marker descriptions: renderStageHistoryRecord; [contract](../../design/candidate-detail.md#flat-sections-and-contact-review-warning) → [focused checks](../../../tests/e2e/records-divider-filters.spec.ts).
 
 - Complete selected-application timeline: completedStageRecords/renderStageHistoryRecord; [contract](../../design/candidate-detail.md#flat-sections-and-contact-review-warning) → [large-history check](../../../tests/e2e/candidate-search-outcomes.spec.ts). No recent-three or older disclosure cap.
+
+## Scoring and stage returns
+
+- [Pipeline Scoring UI](../../../src/components/pipeline/PipelineScoringView.tsx), [stage return modal](../../../src/components/pipeline/StageReturnModal.tsx), and [mutation receipts](../../../src/lib/candidate-action-receipt.ts).
+- [Scoring and returns SQL](../../../supabase/schemas/70_pipeline_scoring_and_returns.sql), [Pipeline Overview and Rejections](../../../supabase/schemas/61_dashboard_summaries.sql), [Stage Bottlenecks](../../../supabase/schemas/62_bottleneck_report.sql), and [export cutoff](../../../src/lib/dashboard-history.ts).
+- [Behavior](../../WEBSITE_STRUCTURE.md#pipeline-scoring-and-stage-returns), [Scoring design](../../design/pipeline.md#scoring-view), [Candidate Detail design](../../design/candidate-detail.md#journey-actions-and-stage-returns), and [local checks](../../workflows/TEST_ENVIRONMENTS.md#pipeline-scoring-and-returns-fixture).

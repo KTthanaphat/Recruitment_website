@@ -254,6 +254,10 @@ create or replace function app_private.derive_pipeline_pending_date() returns tr
 declare v_first date; v_previous date; v_has_previous boolean;
 begin
   if new.superseded_at is not null then return new; end if;
+  if new.pipeline_returned_at is not null then
+    new.log_date := (new.pipeline_returned_at at time zone 'Asia/Bangkok')::date;
+    return new;
+  end if;
   if new.record_origin = 'correction' and app_private.is_system_admin() then
     if new.estimated_action_date is not null and new.estimated_action_date < new.log_date then raise exception 'PIPELINE_ESTIMATED_DATE_ORDER: Estimated action date cannot precede the corrected Pending date.'; end if;
     return new;
