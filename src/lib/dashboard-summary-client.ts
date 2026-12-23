@@ -277,7 +277,7 @@ export async function loadSourcingSummary(client:SupabaseClient,input:{selectedW
     const result=data as SourcingSummary|null;
     if(!result||!Array.isArray(result.weeks)||result.weeks.length>8||!result.channels||!Number.isInteger(result.expectedRows)||!Number.isInteger(result.updatedWeeks)||!Number.isInteger(result.completeness)||result.groupId!==groupId||result.selectedWeek!==input.selectedWeek||groupId!==null&&!result.stageChannels)throw new Error("Sourcing summary response is incomplete");
     return result;
-  });
+  }, groupId === null ? 1 : 0);
 }
 export async function loadRecruitmentCalendarSummary(client: SupabaseClient, input: {
   start: string; end: string; scope: Pick<DashboardSummaryScope, "headerSite" | "headerPic" | "priorityOnly">; profileKey: string; refreshKey?: number;

@@ -29,6 +29,31 @@ test("workspace sourcing summary uses the scoped aggregate RPC", async ({ page }
 });
 
 
+test("workspace sourcing metrics render while the selected week is pending", async ({ page }) => {
+  const mock = await installMockSupabase(page, { role: "admin_recruiter" });
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let pending = false;
+  await page.route("**/rest/v1/rpc/app_recruitment_list_v1", async route => {
+    const body = route.request().postDataJSON();
+    if (body.p_entity === "sourcing_records" && body.p_filters?.to === "2026-07-18") {
+      pending = true;
+      await gate;
+    }
+    await route.fallback();
+  });
+  try {
+    await page.goto("/workspace?type=group&id=GRP-TECH&section=sourcing&sourcingWeek=2026-07-18");
+    await expect.poll(() => pending).toBe(true);
+    await expect(page.getByTestId("workspace-sourcing-summary-row")).toBeVisible();
+  } finally {
+    release();
+  }
+  await expect(page.getByTestId("workspace-sourcing-channel-rows").locator("input").first()).toBeEditable();
+  expect(mock.rpcCalls.filter(call => call.endpoint === "app_recruitment_sourcing_summary_v1"
+    && call.payload.p_selected_week === "2026-07-18" && call.payload.p_group_id === "GRP-TECH")).toHaveLength(1);
+});
+
 test("standalone sourcing does not fetch charts and stops board reads on History", async ({ page }) => {
   const mock = await installMockSupabase(page, { role: "admin_recruiter" });
   await page.goto("/sourcing");

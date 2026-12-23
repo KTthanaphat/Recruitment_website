@@ -87,14 +87,14 @@ export function SourcingView({
     let active = true;
     const controller = new AbortController();
     setSummaryError(false);
-    if (!embedded || !embeddedRecords.selectionSettled || !client || !accessScope) { setSummaryLoading(false); return () => { active = false; controller.abort(); }; }
+    if (!embedded || !summaryGroupId || !client || !accessScope) { setSummaryLoading(false); return () => { active = false; controller.abort(); }; }
     setSummaryLoading(true);
     void loadSourcingSummary(client, { selectedWeek: weekStart, groupId: summaryGroupId, scope: { headerSite: siteFilter, headerPic: ownerFilter, priorityOnly }, profileKey: accessScope, refreshKey, signal: controller.signal })
       .then((summary) => { if (active) { setSourcingSummary(summary); setLoadedSummaryIdentity(summaryIdentity); } })
       .catch(() => { if (active) setSummaryError(true); })
       .finally(() => { if (active) setSummaryLoading(false); });
     return () => { active = false; controller.abort(); };
-  }, [embedded, embeddedRecords.selectionSettled, summaryIdentity, client, accessScope, weekStart, summaryGroupId, siteFilter, ownerFilter, priorityOnly, summaryRetry, refreshKey]);
+  }, [embedded, embeddedRecords.revision, summaryIdentity, client, accessScope, weekStart, summaryGroupId, siteFilter, ownerFilter, priorityOnly, summaryRetry, refreshKey]);
   const boardRowsToShow = !embedded && client && accessScope ? remoteBoard.items : boardRows;
   const localHistoryRows = useMemo(() => client && accessScope ? [] : scoped.flatMap((group) => lifecycleRows(group, data)).sort((a, b) => b.week_start.localeCompare(a.week_start) || a.group.group_id.localeCompare(b.group.group_id)), [accessScope, client, data, scoped]);
   const historyRows = embedded && client && accessScope ? embeddedRecords.historyRows : localHistoryRows;

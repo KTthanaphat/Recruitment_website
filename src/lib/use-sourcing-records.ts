@@ -74,7 +74,7 @@ export function useSourcingRecords({ client, accessScope, groupId, selectedWeek,
     selectedRow: selected.rows.find(row => row.week_start === selectedWeek) ?? null,
     previousRow: selected.rows.find(row => row.week_start === previousWeekStart(selectedWeek)) ?? null,
     selectionLoading: active && (!selected.settled || selected.loading), selectionError: selected.error,
-    selectionSettled: active && selected.settled, retrySelection: () => setSelectionRetry(value => value + 1),
+    revision, retrySelection: () => setSelectionRetry(value => value + 1),
     historyRows: history.rows, historyLoading: active && selected.settled && (!history.request || history.loading), historyError: history.error,
     hasMore: history.hasMore, retryHistory: () => setHistoryRetry(value => value + 1),
     loadMore: () => { if (history.hasMore && history.cursor && !history.loading) setNavigation({ key: scopeKey, cursor: history.cursor }); }
