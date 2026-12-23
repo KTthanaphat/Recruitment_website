@@ -1362,19 +1362,33 @@ revoke all on function public.app_home_quality_page_v1(jsonb,date,integer,text,t
 grant execute on function public.app_home_quality_page_v1(jsonb,date,integer,text,text,integer) to authenticated;
 
 -- Compact sourcing chart inputs over the complete authorized lifecycle population.
+create index if not exists recruitment_logs_sourcing_assignment_idx on public.recruitment_logs(entry_assignment_id) where superseded_at is null and superseded_by_stage_instance_id is null;
+
 create or replace function app_private.dashboard_sourcing_stage_channels_v1(p_group_id text,p_selected_week date,p_today date) returns jsonb
 language sql stable security invoker set search_path='' as $$
-with cutoff as (select least(p_selected_week+6,p_today) cutoff_day), candidates as (
-  select c.candidate_id,c.channel from app_private.report_candidates c cross join cutoff t
-  where app_private.can_read_candidate(c.candidate_id)
-    and coalesce((to_jsonb(c)->>'first_contact_date')::date,left(to_jsonb(c)->>'created_at',10)::date)<=t.cutoff_day
-    and exists(select 1 from app_private.report_recruitment_logs l join app_private.report_candidate_application_assignments a on a.assignment_id=l.entry_assignment_id where l.candidate_id=c.candidate_id and a.group_id=p_group_id)
+with cutoff as (select least(p_selected_week+6,p_today) cutoff_day), group_logs as materialized (
+  -- Probe only this group's assignments before checking candidate visibility.
+  select l.candidate_id,l.log_id,l.stage_instance_id,l.recruitment_process,l.round,l.result
+  from app_private.report_candidate_application_assignments a cross join cutoff t
+  cross join lateral (
+    select x.candidate_id,x.log_id,x.stage_instance_id,x.recruitment_process,x.round,x.result
+    from app_private.report_recruitment_logs x
+    where x.entry_assignment_id=a.assignment_id and x.log_date<=t.cutoff_day
+      and x.superseded_at is null and x.superseded_by_stage_instance_id is null
+      and x.recruitment_process in ('Phone Screen','HR Interview','Line Interview','Test','Reference Check','Offer')
+    offset 0
+  ) l where a.group_id=p_group_id
+), candidates as materialized (
+  select c.candidate_id,c.channel
+  from (select distinct candidate_id from group_logs) ids cross join cutoff t
+  cross join lateral (
+    select r.candidate_id,r.channel from app_private.report_candidates r
+    where r.candidate_id=ids.candidate_id and app_private.can_read_candidate(r.candidate_id)
+      and coalesce(r.first_contact_date,r.created_at::date)<=t.cutoff_day
+    offset 0
+  ) c
 ), logs as (
-  select c.candidate_id,c.channel,l.log_id,l.stage_instance_id,l.recruitment_process,l.round,l.result,l.log_date,l.superseded_at,l.superseded_by_stage_instance_id
-  from candidates c join app_private.report_recruitment_logs l on l.candidate_id=c.candidate_id cross join cutoff t
-  where l.log_date<=t.cutoff_day and l.superseded_at is null and l.superseded_by_stage_instance_id is null
-    and exists(select 1 from app_private.report_candidate_application_assignments a where a.assignment_id=l.entry_assignment_id and a.group_id=p_group_id)
-    and l.recruitment_process in ('Phone Screen','HR Interview','Line Interview','Test','Reference Check','Offer')
+  select l.*,c.channel from group_logs l join candidates c using(candidate_id)
 ), canonical as (
   select candidate_id,recruitment_process stage,channel from logs where stage_instance_id is not null
   and exists(select 1 from logs x where x.candidate_id=logs.candidate_id and x.stage_instance_id is not null)
@@ -1407,7 +1421,8 @@ begin
       bool_or(pg.channel_fb) channel_fb,bool_or(pg.channel_jobthai) channel_jobthai,bool_or(pg.channel_jobtopgun) channel_jobtopgun,bool_or(pg.channel_jobdb) channel_jobdb,
       bool_or(pg.channel_jobbkk) channel_jobbkk,bool_or(pg.channel_linkedin) channel_linkedin,bool_or(pg.channel_walkin) channel_walkin,bool_or(pg.channel_referral) channel_referral,bool_or(pg.channel_others) channel_others
     from app_private.report_document_groups d join app_private.report_requisitions r on r.doc_id=d.doc_id join app_private.report_position_groups pg on pg.group_id=d.group_id
-    where app_private.can_read_requisition(r.doc_id) and app_private.can_read_sourcing_group(d.group_id)
+    where (p_group_id is null or d.group_id=p_group_id)
+      and app_private.can_read_requisition(r.doc_id) and app_private.can_read_sourcing_group(d.group_id)
       and (coalesce(p_scope->>'headerSite','')='' or r.site=p_scope->>'headerSite')
       and (coalesce(p_scope->>'headerPic','')='' or lower(btrim(coalesce(r.person_in_charge,'')))=lower(btrim(p_scope->>'headerPic')))
       and (not coalesce((p_scope->>'priorityOnly')::boolean,false) or r.is_priority)
@@ -1415,7 +1430,7 @@ begin
   ), bounds as (
     select b.*,coalesce(first_approved,v_today)-((extract(dow from coalesce(first_approved,v_today))::integer+1)%7) start_week,
       case when all_terminal then coalesce(terminal_day,v_today)-((extract(dow from coalesce(terminal_day,v_today))::integer+1)%7) else v_today-((extract(dow from v_today)::integer+1)%7) end end_week
-    from group_bounds b where p_group_id is null or b.group_id=p_group_id
+    from group_bounds b
   ), slots as (
     select b.group_id,g.group_position,gs.week_start::date week_start,b.channel_fb,b.channel_jobthai,b.channel_jobtopgun,b.channel_jobdb,b.channel_jobbkk,b.channel_linkedin,b.channel_walkin,b.channel_referral,b.channel_others,
       u.week_start update_week,u.updated_at update_at,u.channel_fb u_fb,u.channel_jobthai u_jobthai,u.channel_jobtopgun u_jobtopgun,u.channel_jobdb u_jobdb,u.channel_jobbkk u_jobbkk,u.channel_linkedin u_linkedin,u.channel_walkin u_walkin,u.channel_referral u_referral,u.channel_others u_others,
